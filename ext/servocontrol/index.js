@@ -26,10 +26,9 @@ const MPY_METHODS = {
       " global _p,_a;_a=a;c,d=Pin.board.I2C_SCL,Pin.board.I2C_SDA;_p=I2C(0,scl=c,sda=d)",
       " try:_p.writeto(a,b'\\0\\0')",
       " except:_p=I2C(0,scl=d,sda=c);_p.writeto(a,b'\\0\\0')",
-      " _p.writeto(a,b'\\1\\4');_p.writeto(a,b'\\0\\x11');_p.writeto(a,bytes((254,max(3,min(255,6103//int(f)-1)))));_p.writeto(a,b'\\0\\x21');time.sleep_ms(5);_p.writeto(a,b'\\0\\xa1')",
-      "def _pw(c,o,f):",
-      " if not _p:_pi(_a)",
-      " _p.writeto(_a,bytes((6+4*int(c),int(o)&255,int(o)>>8,int(f)&255,int(f)>>8)))"
+      " for m in(b'\\1\\4',b'\\0\\x11',bytes((254,6103//f-1)),b'\\0\\x21'):_p.writeto(a,m)",
+      " sleep_ms(5);_p.writeto(a,b'\\0\\xa1')",
+      "def _pw(c,o,f):_p or _pi(_a);_p.writeto(_a,bytes((6+4*c,o&255,o>>8,f&255,f>>8)))"
     ]
   },
   freq: {
@@ -37,7 +36,8 @@ const MPY_METHODS = {
     code: [
       "def _pf(f):",
       " if not _p:_pi(_a,f);return",
-      " _p.writeto(_a,b'\\0\\x11');_p.writeto(_a,bytes((254,max(3,min(255,6103//int(f)-1)))));_p.writeto(_a,b'\\0\\x21');time.sleep_ms(5);_p.writeto(_a,b'\\0\\xa1')"
+      " for m in(b'\\0\\x11',bytes((254,6103//f-1)),b'\\0\\x21'):_p.writeto(_a,m)",
+      " sleep_ms(5);_p.writeto(_a,b'\\0\\xa1')"
     ]
   },
   motor: {
@@ -45,16 +45,13 @@ const MPY_METHODS = {
     code: [
       "def _pm(a,b,s):",
       " v=int(min(100,abs(s))*4095//100)",
-      " if s>=0:_pw(a,0,v);_pw(b,0,0)",
-      " else:_pw(a,0,0);_pw(b,0,v)"
+      " _pw(a,0,v if s>=0 else 0);_pw(b,0,0 if s>=0 else v)"
     ]
   },
   stop_all: {
     deps: ['core'],
     code: [
-      "def _pa():",
-      " if not _p:_pi(_a)",
-      " _p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')"
+      "def _pa():_p or _pi(_a);_p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')"
     ]
   }
 };
@@ -175,7 +172,7 @@ class NanobitServoControlExtension {
     } else if (typeof usedMethods === 'string') {
       used.add(usedMethods);
     }
-    gen.definitions_['import_time'] = 'import time';
+    gen.definitions_['import_time'] = 'from time import sleep,sleep_ms';
     gen.definitions_['import_nb_i2c'] = 'from machine import Pin,I2C';
     gen.definitions_['kb_nb_sc_helper'] = buildMpyHelper(used);
   }
@@ -319,11 +316,11 @@ class NanobitServoControlExtension {
 
   async _ensureReplCore(board) {
     const initStmts = [
-      'import time',
+      'from time import sleep,sleep_ms',
       'from machine import Pin,I2C',
       '_p=None;_a=64',
-      MPY_METHODS.core.code.slice(1, 6).join('\n'),
-      MPY_METHODS.core.code.slice(6).join('\n')
+      MPY_METHODS.core.code.slice(1, 7).join('\n'),
+      MPY_METHODS.core.code[7]
     ];
     if (board.repl) {
       const check = await board.repl.execLine("print('$tmp=', '_pi' in globals())\r\n", 1500);
