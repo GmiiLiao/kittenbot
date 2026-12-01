@@ -1,5 +1,5 @@
-/* Nanobit I2C PCA9685 16-Channel Servo & PWM Extension v1.0.0 */
-const EXT_ID = 'nanobitPca9685';
+/* Nanobit I2C ServoControl 16-Channel Servo & PWM Extension v1.0.0 */
+const EXT_ID = 'servocontrol';
 
 const menuIconURI =
   'data:image/svg+xml;utf8,' +
@@ -79,7 +79,7 @@ function isNumLit(expr) {
   return /^-?\d+(\.\d+)?$/.test(String(expr).trim());
 }
 
-class NanobitPca9685Extension {
+class NanobitServoControlExtension {
   constructor(runtime) {
     this.runtime = runtime;
     this.EXTENSION_ID = EXT_ID;
@@ -177,14 +177,14 @@ class NanobitPca9685Extension {
     }
     gen.definitions_['import_time'] = 'import time';
     gen.definitions_['import_nb_i2c'] = 'from machine import Pin,I2C';
-    gen.definitions_['kb_nb_pca_helper'] = buildMpyHelper(used);
+    gen.definitions_['kb_nb_sc_helper'] = buildMpyHelper(used);
   }
 
   _registerOnGenerator(gen) {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['PCA_ADDR', 'PCA_CH'];
+    const menus = ['SC_ADDR', 'SC_CH'];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
         gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
@@ -200,18 +200,18 @@ class NanobitPca9685Extension {
       });
     };
 
-    regCmd('pcaInit', ['core'], (g, b) => {
+    regCmd('scInit', ['core'], (g, b) => {
       const addr = this._cleanStr(this._getArg(g, b, 'ADDR', '64'), '64');
       const freq = this._getArg(g, b, 'FREQ', '50');
       return `_pi(${addr},${freq})`;
     });
 
-    regCmd('pcaSetFreq', ['freq'], (g, b) => {
+    regCmd('scSetFreq', ['freq'], (g, b) => {
       const freq = this._getArg(g, b, 'FREQ', '50');
       return `_pf(${freq})`;
     });
 
-    regCmd('pcaServo180', ['core'], (g, b) => {
+    regCmd('scServo180', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const deg = this._getArg(g, b, 'DEG', '90');
       if (isNumLit(deg)) {
@@ -222,7 +222,7 @@ class NanobitPca9685Extension {
       return `_pw(${ch},0,102+int(max(0,min(180,${deg}))*410//180))`;
     });
 
-    regCmd('pcaServo270', ['core'], (g, b) => {
+    regCmd('scServo270', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const deg = this._getArg(g, b, 'DEG', '135');
       if (isNumLit(deg)) {
@@ -233,7 +233,7 @@ class NanobitPca9685Extension {
       return `_pw(${ch},0,102+int(max(0,min(270,${deg}))*410//270))`;
     });
 
-    regCmd('pcaServo360', ['core'], (g, b) => {
+    regCmd('scServo360', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const spd = this._getArg(g, b, 'SPEED', '0');
       if (isNumLit(spd)) {
@@ -244,7 +244,7 @@ class NanobitPca9685Extension {
       return `_pw(${ch},0,0 if ${spd}==0 else 307+int(max(-100,min(100,${spd}))*205//100))`;
     });
 
-    regCmd('pcaServoUs', ['core'], (g, b) => {
+    regCmd('scServoUs', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const us = this._getArg(g, b, 'US', '1500');
       if (isNumLit(us)) {
@@ -255,12 +255,12 @@ class NanobitPca9685Extension {
       return `_pw(${ch},0,int(max(0,min(20000,${us}))*4096//20000))`;
     });
 
-    regCmd('pcaRelease', ['core'], (g, b) => {
+    regCmd('scRelease', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       return `_pw(${ch},0,0)`;
     });
 
-    regCmd('pcaPwmDuty', ['core'], (g, b) => {
+    regCmd('scPwmDuty', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const duty = this._getArg(g, b, 'DUTY', '50');
       if (isNumLit(duty)) {
@@ -271,21 +271,21 @@ class NanobitPca9685Extension {
       return `_pw(${ch},0,int(max(0,min(100,${duty}))*4095//100))`;
     });
 
-    regCmd('pcaPwmRaw', ['core'], (g, b) => {
+    regCmd('scPwmRaw', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const on = this._getArg(g, b, 'ON', '0');
       const off = this._getArg(g, b, 'OFF', '2048');
       return `_pw(${ch},${on},${off})`;
     });
 
-    regCmd('pcaDcMotor', ['motor'], (g, b) => {
+    regCmd('scDcMotor', ['motor'], (g, b) => {
       const ch1 = this._cleanStr(this._getArg(g, b, 'CH1', '0'), '0');
       const ch2 = this._cleanStr(this._getArg(g, b, 'CH2', '1'), '1');
       const spd = this._getArg(g, b, 'SPEED', '60');
       return `_pm(${ch1},${ch2},${spd})`;
     });
 
-    regCmd('pcaStopAll', ['stop_all'], () => `_pa()`);
+    regCmd('scStopAll', ['stop_all'], () => `_pa()`);
   }
 
   _getConnectedBoard() {
@@ -354,14 +354,14 @@ class NanobitPca9685Extension {
         await board.micropyExecLine(pyLine, false, timeout);
       }
     } catch (e) {
-      console.warn('[nanobitPca9685 REPL]', e);
+      console.warn('[servocontrol REPL]', e);
     }
   }
 
   getInfo() {
     return {
       id: EXT_ID,
-      name: 'Nanobit PCA9685',
+      name: 'ServoControl',
       masterExt: 'nanobit@kext',
       color1: '#F59E0B',
       color2: '#D97706',
@@ -372,21 +372,21 @@ class NanobitPca9685Extension {
         {
           func: 'noop',
           blockType: 'divlabel',
-          text: '1. PCA9685 I2C 初始化與頻率'
+          text: '1. ServoControl I2C 初始化與頻率'
         },
         {
-          opcode: 'pcaInit',
+          opcode: 'scInit',
           blockType: 'command',
-          text: '初始化 PCA9685 I2C位址 [ADDR] 頻率 [FREQ] Hz',
+          text: '初始化 ServoControl I2C位址 [ADDR] 頻率 [FREQ] Hz',
           arguments: {
-            ADDR: { type: 'string', menu: 'PCA_ADDR', defaultValue: '64' },
+            ADDR: { type: 'string', menu: 'SC_ADDR', defaultValue: '64' },
             FREQ: { type: 'number', defaultValue: 50 }
           }
         },
         {
-          opcode: 'pcaSetFreq',
+          opcode: 'scSetFreq',
           blockType: 'command',
-          text: '設定 PCA9685 PWM頻率為 [FREQ] Hz (24~1526)',
+          text: '設定 ServoControl PWM頻率為 [FREQ] Hz (24~1526)',
           arguments: {
             FREQ: { type: 'number', defaultValue: 50 }
           }
@@ -397,47 +397,47 @@ class NanobitPca9685Extension {
           text: '2. 16 路舵機控制 (S0~S15)'
         },
         {
-          opcode: 'pcaServo180',
+          opcode: 'scServo180',
           blockType: 'command',
           text: '180°舵機 通道 [CH] 轉至 [DEG] °',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             DEG: { type: 'number', defaultValue: 90 }
           }
         },
         {
-          opcode: 'pcaServo270',
+          opcode: 'scServo270',
           blockType: 'command',
           text: '270°舵機 通道 [CH] 轉至 [DEG] °',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             DEG: { type: 'number', defaultValue: 135 }
           }
         },
         {
-          opcode: 'pcaServo360',
+          opcode: 'scServo360',
           blockType: 'command',
           text: '360°連續舵機 通道 [CH] 速度 [SPEED] % (-100~100)',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             SPEED: { type: 'number', defaultValue: 0 }
           }
         },
         {
-          opcode: 'pcaServoUs',
+          opcode: 'scServoUs',
           blockType: 'command',
           text: '舵機 通道 [CH] 脈寬 [US] µs (500~2500)',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             US: { type: 'number', defaultValue: 1500 }
           }
         },
         {
-          opcode: 'pcaRelease',
+          opcode: 'scRelease',
           blockType: 'command',
           text: '釋放舵機／關閉輸出 通道 [CH]',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' }
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' }
           }
         },
         {
@@ -446,42 +446,42 @@ class NanobitPca9685Extension {
           text: '3. 12-bit PWM / LED / 直流馬達'
         },
         {
-          opcode: 'pcaPwmDuty',
+          opcode: 'scPwmDuty',
           blockType: 'command',
           text: 'PWM 通道 [CH] 佔空比 [DUTY] % (0~100)',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             DUTY: { type: 'number', defaultValue: 50 }
           }
         },
         {
-          opcode: 'pcaPwmRaw',
+          opcode: 'scPwmRaw',
           blockType: 'command',
           text: 'PWM 通道 [CH] 原始值 ON [ON] OFF [OFF] (0~4095)',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             ON: { type: 'number', defaultValue: 0 },
             OFF: { type: 'number', defaultValue: 2048 }
           }
         },
         {
-          opcode: 'pcaDcMotor',
+          opcode: 'scDcMotor',
           blockType: 'command',
           text: '直流馬達 正轉 [CH1] 反轉 [CH2] 速度 [SPEED] % (-100~100)',
           arguments: {
-            CH1: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
-            CH2: { type: 'string', menu: 'PCA_CH', defaultValue: '1' },
+            CH1: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
+            CH2: { type: 'string', menu: 'SC_CH', defaultValue: '1' },
             SPEED: { type: 'number', defaultValue: 60 }
           }
         },
         {
-          opcode: 'pcaStopAll',
+          opcode: 'scStopAll',
           blockType: 'command',
-          text: '關閉 PCA9685 全部 16 路輸出'
+          text: '關閉 ServoControl 全部 16 路輸出'
         }
       ],
       menus: {
-        PCA_ADDR: {
+        SC_ADDR: {
           acceptReporters: true,
           items: [
             { text: '0x40 (預設)', value: '64' },
@@ -494,7 +494,7 @@ class NanobitPca9685Extension {
             { text: '0x47', value: '71' }
           ]
         },
-        PCA_CH: {
+        SC_CH: {
           acceptReporters: true,
           items: Array.from({ length: 16 }, (_, i) => ({
             text: `S${i} (通道 ${i})`,
@@ -505,62 +505,62 @@ class NanobitPca9685Extension {
     };
   }
 
-  pcaInit(args) {
+  scInit(args) {
     return this._execRepl(`_pi(${Number((args && args.ADDR) || 64)},${Number((args && args.FREQ) || 50)})`);
   }
-  pcaSetFreq(args) {
+  scSetFreq(args) {
     const f = Math.max(24, Math.min(1526, Number((args && args.FREQ) || 50)));
     return this._execRepl(`_pi(_a,${f})`);
   }
-  pcaServo180(args) {
+  scServo180(args) {
     const ch = Number((args && args.CH) || 0);
     const d = Math.max(0, Math.min(180, Number((args && args.DEG) ?? 90)));
     const tk = 102 + Math.floor((d * 410) / 180);
     return this._execRepl(`_pw(${ch},0,${tk})`);
   }
-  pcaServo270(args) {
+  scServo270(args) {
     const ch = Number((args && args.CH) || 0);
     const d = Math.max(0, Math.min(270, Number((args && args.DEG) ?? 135)));
     const tk = 102 + Math.floor((d * 410) / 270);
     return this._execRepl(`_pw(${ch},0,${tk})`);
   }
-  pcaServo360(args) {
+  scServo360(args) {
     const ch = Number((args && args.CH) || 0);
     const s = Math.max(-100, Math.min(100, Number((args && args.SPEED) || 0)));
     const tk = s === 0 ? 0 : (307 + Math.floor((s * 205) / 100));
     return this._execRepl(`_pw(${ch},0,${tk})`);
   }
-  pcaServoUs(args) {
+  scServoUs(args) {
     const ch = Number((args && args.CH) || 0);
     const u = Math.max(0, Math.min(20000, Number((args && args.US) ?? 1500)));
     const tk = Math.floor((u * 4096) / 20000);
     return this._execRepl(`_pw(${ch},0,${tk})`);
   }
-  pcaRelease(args) {
+  scRelease(args) {
     return this._execRepl(`_pw(${Number((args && args.CH) || 0)},0,0)`);
   }
-  pcaPwmDuty(args) {
+  scPwmDuty(args) {
     const ch = Number((args && args.CH) || 0);
     const p = Math.max(0, Math.min(100, Number((args && args.DUTY) ?? 50)));
     const tk = Math.floor((p * 4095) / 100);
     return this._execRepl(`_pw(${ch},0,${tk})`);
   }
-  pcaPwmRaw(args) {
+  scPwmRaw(args) {
     const ch = Number((args && args.CH) || 0);
     const on = Number((args && args.ON) || 0);
     const off = Number((args && args.OFF) ?? 2048);
     return this._execRepl(`_pw(${ch},${on},${off})`);
   }
-  pcaDcMotor(args) {
+  scDcMotor(args) {
     const c1 = Number((args && args.CH1) || 0);
     const c2 = Number((args && args.CH2) || 1);
     const s = Number((args && args.SPEED) || 0);
     const v = Math.floor((Math.min(100, Math.abs(s)) * 4095) / 100);
     return this._execRepl(s >= 0 ? `_pw(${c1},0,${v});_pw(${c2},0,0)` : `_pw(${c1},0,0);_pw(${c2},0,${v})`);
   }
-  pcaStopAll() {
+  scStopAll() {
     return this._execRepl(`_p and _p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')`);
   }
 }
 
-module.exports = NanobitPca9685Extension;
+module.exports = NanobitServoControlExtension;

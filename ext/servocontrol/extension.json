@@ -1,0 +1,17 @@
+{
+  "id": "servocontrol",
+  "name": "ServoControl",
+  "extensionId": "servocontrol",
+  "version": "1.0.0",
+  "describe": "Nanobit I2C ServoControl 16路舵機與PWM擴充插件（自動偵測P19/P20正反接線，超精簡低記憶體MicroPython代碼生成）",
+  "type": "scratch3",
+  "image": "icon.png",
+  "color1": "#F59E0B",
+  "color2": "#D97706",
+  "color3": "#B45309",
+  "tags": [
+    "hardware"
+  ],
+  "weights": 690,
+  "examples": []
+}
