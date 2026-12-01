@@ -55,3 +55,21 @@
   ```text
   https://gmiiliao.github.io/kittenbot/ext/telegrambot/telegrambot.zip
   ```
+
+---
+
+### 4. Nanobit PCA9685 (`nanobitPca9685` v1.0.0 - 實機驗證，自動偵測 P19/P20 正反接線)
+適用：Nanobit (`NRF51822`, `nanobit@kext`) 經 I2C 接 PCA9685 16 路舵機（180°/270°/360°/脈寬 µs/釋放）、12-bit PWM 佔空比/原始值、雙通道直流馬達與全通道關閉（超精簡低記憶體 MicroPython 按需代碼生成）。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/Nanobit_PCA9685_Plugin.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/Nanobit_PCA9685_Plugin.zip
+  ```
+- **可用網址 C (子目錄短檔名)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/nanobitPca9685/nanobitPca9685.zip
+  ```
