@@ -22,13 +22,19 @@ const MPY_METHODS = {
     deps: [],
     code: [
       "def sleep(s):sleep_ms(s*1000)",
-      "def _pi(a=64,f=50):",
-      " global _p,_a;_a=a;_p=I2C(0,scl=Pin(0),sda=Pin(30))",
-      " try:_p.writeto(a,b'\\0\\0')",
-      " except:_p=I2C(0,scl=Pin(30),sda=Pin(0));_p.writeto(a,b'\\0\\0')",
-      " for m in(b'\\1\\4',b'\\0\\x11',bytes((254,6103//f-1)),b'\\0\\x21'):_p.writeto(a,m)",
-      " sleep_ms(5);_p.writeto(a,b'\\0\\xa1')",
+      "_a=64",
       "def _pw(c,f):_p.writeto(_a,bytes((6+4*c,0,0,f&255,f>>8)))"
+    ]
+  },
+  smooth: {
+    deps: [],
+    code: [
+      "def sleep(s):sleep_ms(s*1000)",
+      "_a=64;_u={}",
+      "def _pw(c,f,ms=0):",
+      " s=_u.get(c,f);n=max(1,ms//20)",
+      " for i in range(1,n+1):v=s+(f-s)*i//n;_p.writeto(_a,bytes((6+4*c,0,0,v&255,v>>8)));ms and sleep_ms(20)",
+      " _u[c]=f"
     ]
   },
   raw: {
@@ -70,6 +76,8 @@ function buildMpyHelper(usedSet) {
     (MPY_METHODS[k].deps || []).forEach(add);
   };
   usedSet.forEach(add);
+  // If smooth is active, it supersedes core (avoid duplicate _pw definition)
+  if (active.has('smooth')) active.delete('core');
   const lines = [];
   for (const k of MPY_ORDER) {
     if (active.has(k)) lines.push(...MPY_METHODS[k].code);
@@ -205,7 +213,16 @@ class NanobitServoControlExtension {
     regCmd('scInit', ['core'], (g, b) => {
       const addr = this._cleanStr(this._getArg(g, b, 'ADDR', '64'), '64');
       const freq = this._getArg(g, b, 'FREQ', '50');
-      return `_pi(${addr},${freq})`;
+      const psExpr = isNumLit(freq)
+        ? `b'\\xfe\\x${Math.max(3, Math.min(255, Math.floor(6103 / Number(freq)) - 1)).toString(16).padStart(2, '0')}'`
+        : `bytes((254,6103//${freq}-1))`;
+      return [
+        `_a=${addr};_p=I2C(0,scl=Pin(0),sda=Pin(30))`,
+        `try:_p.writeto(_a,b'\\0\\0')`,
+        `except:_p=I2C(0,scl=Pin(30),sda=Pin(0))`,
+        `for m in(b'\\0\\0',b'\\1\\4',b'\\0\\x11',${psExpr},b'\\0\\x21'):_p.writeto(_a,m)`,
+        `sleep_ms(5);_p.writeto(_a,b'\\0\\xa1')`
+      ].join('\n');
     });
 
     regCmd('scSetFreq', ['freq'], (g, b) => {
@@ -224,6 +241,18 @@ class NanobitServoControlExtension {
       return `_pw(${ch},102+max(0,min(180,${deg}))*410//180)`;
     });
 
+    regCmd('scServo180Time', ['smooth'], (g, b) => {
+      const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
+      const deg = this._getArg(g, b, 'DEG', '90');
+      const ms = this._getArg(g, b, 'MS', '2000');
+      if (isNumLit(deg)) {
+        const d = Math.max(0, Math.min(180, Number(deg)));
+        const tk = 102 + Math.floor((d * 410) / 180);
+        return `_pw(${ch},${tk},${ms})`;
+      }
+      return `_pw(${ch},102+max(0,min(180,${deg}))*410//180,${ms})`;
+    });
+
     regCmd('scServo270', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const deg = this._getArg(g, b, 'DEG', '135');
@@ -233,6 +262,18 @@ class NanobitServoControlExtension {
         return `_pw(${ch},${tk})`;
       }
       return `_pw(${ch},102+max(0,min(270,${deg}))*410//270)`;
+    });
+
+    regCmd('scServo270Time', ['smooth'], (g, b) => {
+      const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
+      const deg = this._getArg(g, b, 'DEG', '135');
+      const ms = this._getArg(g, b, 'MS', '2000');
+      if (isNumLit(deg)) {
+        const d = Math.max(0, Math.min(270, Number(deg)));
+        const tk = 102 + Math.floor((d * 410) / 270);
+        return `_pw(${ch},${tk},${ms})`;
+      }
+      return `_pw(${ch},102+max(0,min(270,${deg}))*410//270,${ms})`;
     });
 
     regCmd('scServo360', ['core'], (g, b) => {
@@ -323,12 +364,13 @@ class NanobitServoControlExtension {
     const initStmts = [
       'from time import sleep_ms',
       'from machine import Pin,I2C',
-      MPY_METHODS.core.code.slice(1, 7).join('\n'),
-      MPY_METHODS.core.code[7],
-      '_pi(64,50)'
+      '_a=64;_u={}',
+      MPY_METHODS.smooth.code.slice(2).join('\n'),
+      '_p=I2C(0,scl=Pin(0),sda=Pin(30))\ntry:_p.writeto(_a,b\'\\0\\0\')\nexcept:_p=I2C(0,scl=Pin(30),sda=Pin(0))',
+      'for m in(b\'\\0\\0\',b\'\\1\\4\',b\'\\0\\x11\',b\'\\xfe\\x79\',b\'\\0\\x21\'):_p.writeto(_a,m)\nsleep_ms(5);_p.writeto(_a,b\'\\0\\xa1\')'
     ];
     if (board.repl) {
-      const check = await board.repl.execLine("print('$tmp=', '_pi' in globals())\r\n", 1500);
+      const check = await board.repl.execLine("print('$tmp=', '_pw' in globals())\r\n", 1500);
       if (!check || !String(check).includes('True')) {
         for (const stmt of initStmts) {
           if (board.repl.exec_raw) await board.repl.exec_raw(stmt + '\r\n');
@@ -408,12 +450,32 @@ class NanobitServoControlExtension {
           }
         },
         {
+          opcode: 'scServo180Time',
+          blockType: 'command',
+          text: '180°舵機 通道 [CH] 轉至 [DEG] ° 耗時 [MS] ms',
+          arguments: {
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
+            DEG: { type: 'number', defaultValue: 90 },
+            MS: { type: 'number', defaultValue: 2000 }
+          }
+        },
+        {
           opcode: 'scServo270',
           blockType: 'command',
           text: '270°舵機 通道 [CH] 轉至 [DEG] °',
           arguments: {
             CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
             DEG: { type: 'number', defaultValue: 135 }
+          }
+        },
+        {
+          opcode: 'scServo270Time',
+          blockType: 'command',
+          text: '270°舵機 通道 [CH] 轉至 [DEG] ° 耗時 [MS] ms',
+          arguments: {
+            CH: { type: 'string', menu: 'SC_CH', defaultValue: '0' },
+            DEG: { type: 'number', defaultValue: 135 },
+            MS: { type: 'number', defaultValue: 2000 }
           }
         },
         {
@@ -508,11 +570,15 @@ class NanobitServoControlExtension {
   }
 
   scInit(args) {
-    return this._execRepl(`_pi(${Number((args && args.ADDR) || 64)},${Number((args && args.FREQ) || 50)})`);
+    const a = Number((args && args.ADDR) || 64);
+    const f = Math.max(24, Math.min(1526, Number((args && args.FREQ) || 50)));
+    const ps = Math.max(3, Math.min(255, Math.floor(6103 / f) - 1));
+    return this._execRepl(`_a=${a};for m in(b'\\0\\0',b'\\1\\4',b'\\0\\x11',bytes((254,${ps})),b'\\0\\x21'):_p.writeto(_a,m)\nsleep_ms(5);_p.writeto(_a,b'\\0\\xa1')`);
   }
   scSetFreq(args) {
     const f = Math.max(24, Math.min(1526, Number((args && args.FREQ) || 50)));
-    return this._execRepl(`_pi(_a,${f})`);
+    const ps = Math.max(3, Math.min(255, Math.floor(6103 / f) - 1));
+    return this._execRepl(`for m in(b'\\0\\x11',bytes((254,${ps})),b'\\0\\x21'):_p.writeto(_a,m)\nsleep_ms(5);_p.writeto(_a,b'\\0\\xa1')`);
   }
   scServo180(args) {
     const ch = Number((args && args.CH) || 0);
@@ -520,11 +586,25 @@ class NanobitServoControlExtension {
     const tk = 102 + Math.floor((d * 410) / 180);
     return this._execRepl(`_pw(${ch},${tk})`);
   }
+  scServo180Time(args) {
+    const ch = Number((args && args.CH) || 0);
+    const d = Math.max(0, Math.min(180, Number((args && args.DEG) ?? 90)));
+    const ms = Math.max(0, Number((args && args.MS) ?? 2000));
+    const tk = 102 + Math.floor((d * 410) / 180);
+    return this._execRepl(`_pw(${ch},${tk},${ms})`, ms + 2500);
+  }
   scServo270(args) {
     const ch = Number((args && args.CH) || 0);
     const d = Math.max(0, Math.min(270, Number((args && args.DEG) ?? 135)));
     const tk = 102 + Math.floor((d * 410) / 270);
     return this._execRepl(`_pw(${ch},${tk})`);
+  }
+  scServo270Time(args) {
+    const ch = Number((args && args.CH) || 0);
+    const d = Math.max(0, Math.min(270, Number((args && args.DEG) ?? 135)));
+    const ms = Math.max(0, Number((args && args.MS) ?? 2000));
+    const tk = 102 + Math.floor((d * 410) / 270);
+    return this._execRepl(`_pw(${ch},${tk},${ms})`, ms + 2500);
   }
   scServo360(args) {
     const ch = Number((args && args.CH) || 0);

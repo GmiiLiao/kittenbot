@@ -58,7 +58,7 @@
 
 ---
 
-### 4. ServoControl (`servocontrol` v1.0.2 - Nanobit 實機 Raw REPL 驗證通過)
+### 4. ServoControl (`servocontrol` v1.1.0 - Nanobit 實機驗證通過，支援 ms 緩速平滑轉動)
 適用：Nanobit (`NRF51822`, `nanobit@kext`) 經 I2C 接 16 路舵機控制板（180°/270°/360°/脈寬 µs/釋放）、12-bit PWM 佔空比/原始值、雙通道直流馬達與全通道關閉（超精簡低記憶體 MicroPython 按需代碼生成）。
 
 - **可用網址 A (GitHub Raw 直連，推薦)**：
