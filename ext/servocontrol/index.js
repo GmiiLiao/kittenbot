@@ -15,27 +15,32 @@ const menuIconURI =
     '</svg>'
   );
 
-// Ultra-compact MicroPython helpers tuned for Nano:bit (NRF51822, ~3.8 KB RAM).
-// Auto-detects both normal (SCL=P19, SDA=P20) and swapped (SCL=P20, SDA=P19) I2C wiring.
+// Hardware-verified on Nano:bit (NRF51822, MicroPython v1.11, ~3.8 KB RAM, no float, no time.sleep).
+// Pin(0) = I2C_SCL (P19), Pin(30) = I2C_SDA (P20). Auto-detects both normal and swapped wiring.
 const MPY_METHODS = {
   core: {
     deps: [],
     code: [
-      "_p=None;_a=64",
+      "def sleep(s):sleep_ms(s*1000)",
       "def _pi(a=64,f=50):",
-      " global _p,_a;_a=a;c,d=Pin.board.I2C_SCL,Pin.board.I2C_SDA;_p=I2C(0,scl=c,sda=d)",
+      " global _p,_a;_a=a;_p=I2C(0,scl=Pin(0),sda=Pin(30))",
       " try:_p.writeto(a,b'\\0\\0')",
-      " except:_p=I2C(0,scl=d,sda=c);_p.writeto(a,b'\\0\\0')",
+      " except:_p=I2C(0,scl=Pin(30),sda=Pin(0));_p.writeto(a,b'\\0\\0')",
       " for m in(b'\\1\\4',b'\\0\\x11',bytes((254,6103//f-1)),b'\\0\\x21'):_p.writeto(a,m)",
       " sleep_ms(5);_p.writeto(a,b'\\0\\xa1')",
-      "def _pw(c,o,f):_p or _pi(_a);_p.writeto(_a,bytes((6+4*c,o&255,o>>8,f&255,f>>8)))"
+      "def _pw(c,f):_p.writeto(_a,bytes((6+4*c,0,0,f&255,f>>8)))"
+    ]
+  },
+  raw: {
+    deps: ['core'],
+    code: [
+      "def _pr(c,o,f):_p.writeto(_a,bytes((6+4*c,o&255,o>>8,f&255,f>>8)))"
     ]
   },
   freq: {
     deps: ['core'],
     code: [
       "def _pf(f):",
-      " if not _p:_pi(_a,f);return",
       " for m in(b'\\0\\x11',bytes((254,6103//f-1)),b'\\0\\x21'):_p.writeto(_a,m)",
       " sleep_ms(5);_p.writeto(_a,b'\\0\\xa1')"
     ]
@@ -44,14 +49,14 @@ const MPY_METHODS = {
     deps: ['core'],
     code: [
       "def _pm(a,b,s):",
-      " v=int(min(100,abs(s))*4095//100)",
-      " _pw(a,0,v if s>=0 else 0);_pw(b,0,0 if s>=0 else v)"
+      " v=min(100,abs(s))*4095//100",
+      " _pw(a,v if s>=0 else 0);_pw(b,0 if s>=0 else v)"
     ]
   },
   stop_all: {
     deps: ['core'],
     code: [
-      "def _pa():_p or _pi(_a);_p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')"
+      "def _pa():_p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')"
     ]
   }
 };
@@ -172,7 +177,7 @@ class NanobitServoControlExtension {
     } else if (typeof usedMethods === 'string') {
       used.add(usedMethods);
     }
-    gen.definitions_['import_time'] = 'from time import sleep,sleep_ms';
+    gen.definitions_['import_time'] = 'from time import sleep_ms';
     gen.definitions_['import_nb_i2c'] = 'from machine import Pin,I2C';
     gen.definitions_['kb_nb_sc_helper'] = buildMpyHelper(used);
   }
@@ -214,9 +219,9 @@ class NanobitServoControlExtension {
       if (isNumLit(deg)) {
         const d = Math.max(0, Math.min(180, Number(deg)));
         const tk = 102 + Math.floor((d * 410) / 180);
-        return `_pw(${ch},0,${tk})`;
+        return `_pw(${ch},${tk})`;
       }
-      return `_pw(${ch},0,102+int(max(0,min(180,${deg}))*410//180))`;
+      return `_pw(${ch},102+max(0,min(180,${deg}))*410//180)`;
     });
 
     regCmd('scServo270', ['core'], (g, b) => {
@@ -225,9 +230,9 @@ class NanobitServoControlExtension {
       if (isNumLit(deg)) {
         const d = Math.max(0, Math.min(270, Number(deg)));
         const tk = 102 + Math.floor((d * 410) / 270);
-        return `_pw(${ch},0,${tk})`;
+        return `_pw(${ch},${tk})`;
       }
-      return `_pw(${ch},0,102+int(max(0,min(270,${deg}))*410//270))`;
+      return `_pw(${ch},102+max(0,min(270,${deg}))*410//270)`;
     });
 
     regCmd('scServo360', ['core'], (g, b) => {
@@ -236,9 +241,9 @@ class NanobitServoControlExtension {
       if (isNumLit(spd)) {
         const s = Math.max(-100, Math.min(100, Number(spd)));
         const tk = s === 0 ? 0 : (307 + Math.floor((s * 205) / 100));
-        return `_pw(${ch},0,${tk})`;
+        return `_pw(${ch},${tk})`;
       }
-      return `_pw(${ch},0,0 if ${spd}==0 else 307+int(max(-100,min(100,${spd}))*205//100))`;
+      return `_pw(${ch},0 if ${spd}==0 else 307+max(-100,min(100,${spd}))*205//100)`;
     });
 
     regCmd('scServoUs', ['core'], (g, b) => {
@@ -247,14 +252,14 @@ class NanobitServoControlExtension {
       if (isNumLit(us)) {
         const u = Math.max(0, Math.min(20000, Number(us)));
         const tk = Math.floor((u * 4096) / 20000);
-        return `_pw(${ch},0,${tk})`;
+        return `_pw(${ch},${tk})`;
       }
-      return `_pw(${ch},0,int(max(0,min(20000,${us}))*4096//20000))`;
+      return `_pw(${ch},max(0,min(20000,${us}))*4096//20000)`;
     });
 
     regCmd('scRelease', ['core'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
-      return `_pw(${ch},0,0)`;
+      return `_pw(${ch},0)`;
     });
 
     regCmd('scPwmDuty', ['core'], (g, b) => {
@@ -263,16 +268,16 @@ class NanobitServoControlExtension {
       if (isNumLit(duty)) {
         const p = Math.max(0, Math.min(100, Number(duty)));
         const tk = Math.floor((p * 4095) / 100);
-        return `_pw(${ch},0,${tk})`;
+        return `_pw(${ch},${tk})`;
       }
-      return `_pw(${ch},0,int(max(0,min(100,${duty}))*4095//100))`;
+      return `_pw(${ch},max(0,min(100,${duty}))*4095//100)`;
     });
 
-    regCmd('scPwmRaw', ['core'], (g, b) => {
+    regCmd('scPwmRaw', ['raw'], (g, b) => {
       const ch = this._cleanStr(this._getArg(g, b, 'CH', '0'), '0');
       const on = this._getArg(g, b, 'ON', '0');
       const off = this._getArg(g, b, 'OFF', '2048');
-      return `_pw(${ch},${on},${off})`;
+      return `_pr(${ch},${on},${off})`;
     });
 
     regCmd('scDcMotor', ['motor'], (g, b) => {
@@ -316,11 +321,11 @@ class NanobitServoControlExtension {
 
   async _ensureReplCore(board) {
     const initStmts = [
-      'from time import sleep,sleep_ms',
+      'from time import sleep_ms',
       'from machine import Pin,I2C',
-      '_p=None;_a=64',
       MPY_METHODS.core.code.slice(1, 7).join('\n'),
-      MPY_METHODS.core.code[7]
+      MPY_METHODS.core.code[7],
+      '_pi(64,50)'
     ];
     if (board.repl) {
       const check = await board.repl.execLine("print('$tmp=', '_pi' in globals())\r\n", 1500);
@@ -513,47 +518,47 @@ class NanobitServoControlExtension {
     const ch = Number((args && args.CH) || 0);
     const d = Math.max(0, Math.min(180, Number((args && args.DEG) ?? 90)));
     const tk = 102 + Math.floor((d * 410) / 180);
-    return this._execRepl(`_pw(${ch},0,${tk})`);
+    return this._execRepl(`_pw(${ch},${tk})`);
   }
   scServo270(args) {
     const ch = Number((args && args.CH) || 0);
     const d = Math.max(0, Math.min(270, Number((args && args.DEG) ?? 135)));
     const tk = 102 + Math.floor((d * 410) / 270);
-    return this._execRepl(`_pw(${ch},0,${tk})`);
+    return this._execRepl(`_pw(${ch},${tk})`);
   }
   scServo360(args) {
     const ch = Number((args && args.CH) || 0);
     const s = Math.max(-100, Math.min(100, Number((args && args.SPEED) || 0)));
     const tk = s === 0 ? 0 : (307 + Math.floor((s * 205) / 100));
-    return this._execRepl(`_pw(${ch},0,${tk})`);
+    return this._execRepl(`_pw(${ch},${tk})`);
   }
   scServoUs(args) {
     const ch = Number((args && args.CH) || 0);
     const u = Math.max(0, Math.min(20000, Number((args && args.US) ?? 1500)));
     const tk = Math.floor((u * 4096) / 20000);
-    return this._execRepl(`_pw(${ch},0,${tk})`);
+    return this._execRepl(`_pw(${ch},${tk})`);
   }
   scRelease(args) {
-    return this._execRepl(`_pw(${Number((args && args.CH) || 0)},0,0)`);
+    return this._execRepl(`_pw(${Number((args && args.CH) || 0)},0)`);
   }
   scPwmDuty(args) {
     const ch = Number((args && args.CH) || 0);
     const p = Math.max(0, Math.min(100, Number((args && args.DUTY) ?? 50)));
     const tk = Math.floor((p * 4095) / 100);
-    return this._execRepl(`_pw(${ch},0,${tk})`);
+    return this._execRepl(`_pw(${ch},${tk})`);
   }
   scPwmRaw(args) {
     const ch = Number((args && args.CH) || 0);
     const on = Number((args && args.ON) || 0);
     const off = Number((args && args.OFF) ?? 2048);
-    return this._execRepl(`_pw(${ch},${on},${off})`);
+    return this._execRepl(`_p.writeto(_a,bytes((6+4*${ch},${on}&255,${on}>>8,${off}&255,${off}>>8)))`);
   }
   scDcMotor(args) {
     const c1 = Number((args && args.CH1) || 0);
     const c2 = Number((args && args.CH2) || 1);
     const s = Number((args && args.SPEED) || 0);
     const v = Math.floor((Math.min(100, Math.abs(s)) * 4095) / 100);
-    return this._execRepl(s >= 0 ? `_pw(${c1},0,${v});_pw(${c2},0,0)` : `_pw(${c1},0,0);_pw(${c2},0,${v})`);
+    return this._execRepl(s >= 0 ? `_pw(${c1},${v});_pw(${c2},0)` : `_pw(${c1},0);_pw(${c2},${v})`);
   }
   scStopAll() {
     return this._execRepl(`_p and _p.writeto(_a,b'\\xfa\\0\\0\\0\\x10')`);
