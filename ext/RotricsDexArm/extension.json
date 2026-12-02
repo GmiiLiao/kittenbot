@@ -1,0 +1,17 @@
+{
+  "id": "RotricsDexArm",
+  "name": "Rotrics DexArm",
+  "extensionId": "RotricsDexArm",
+  "version": "2.0.0",
+  "describe": "Rotrics DexArm 桌面機械手臂擴充插件（相容新版 KittenBlock 網頁版 WebSerial 與桌面版，支援移動/弧線/雷射/氣泵/柔性爪/旋轉模組/教學回放）",
+  "type": "scratch3",
+  "image": "dexarm.png",
+  "color1": "#6A7782",
+  "color2": "#424A51",
+  "color3": "#32383D",
+  "tags": [
+    "hardware"
+  ],
+  "weights": 685,
+  "examples": []
+}

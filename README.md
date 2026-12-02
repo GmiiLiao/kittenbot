@@ -73,3 +73,21 @@
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/servocontrol/servocontrol.zip
   ```
+
+---
+
+### 5. Rotrics DexArm (`RotricsDexArm` v2.0.0 - 相容新版 KittenBlock 網頁版 WebSerial 與桌面版)
+適用：Rotrics DexArm 桌面機械手臂（USB `115200` baud，支援 Chrome/Edge WebSerial 網頁直連與桌面版，完整保留移動/門型/弧線/雷射/氣泵/柔性爪/旋轉模組/教學回放等 41 個積木）。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/RotricsDexArm.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/RotricsDexArm.zip
+  ```
+- **可用網址 C (子目錄路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/RotricsDexArm/RotricsDexArm.zip
+  ```
