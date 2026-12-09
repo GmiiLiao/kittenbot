@@ -13,7 +13,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
-  " _v=12",
+  " _v=13",
   " def __init__(s):",
   "  s.u=None;s.tx=32;s.rx=33;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
@@ -30,11 +30,18 @@ const MPY_METHODS = {
     "    except Exception:pass",
     "   s.u=UART(uid,115200,tx=a,rx=b);time.sleep_ms(100)",
     "   if s.u.any():s.u.read()",
+    "  def _pv(raw):",
+    "   if not raw:return",
+    "   try:t=raw.decode()",
+    "   except Exception:t=''.join(chr(b) for b in raw if 9<=b<127)",
+    "   for ln in t.split('\\n'):",
+    "    ln=ln.strip()",
+    "    if ln.startswith('K0 '):s.ver=ln[3:].strip()",
     "  _op(tx,rx);s.tx=tx;s.rx=rx",
-    "  s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(140)",
-    "  r=s.u.read()",
+    "  s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(160)",
+    "  r=s.u.read();_pv(r)",
     "  if not r and rx not in (34,35,36,39):",
-    "   _op(rx,tx);s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(140);r2=s.u.read()",
+    "   _op(rx,tx);s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(160);r2=s.u.read();_pv(r2)",
     "   if r2:s.tx=rx;s.rx=tx",
     "   else:_op(tx,rx)",
     "  if s.u.any():s.u.read()",
@@ -107,18 +114,33 @@ const MPY_METHODS = {
   ]},
   show_text: { deps: ['_w'], code: [
     " def show_text(s,txt,x=10,y=10,ms=2000,col='#00ff00'):",
-    "  h=str(col).lstrip('#')",
-    "  try:r,g,b=int(h[0:2],16),int(h[2:4],16),int(h[4:6],16)",
-    "  except Exception:r,g,b=0,255,0",
-    "  s._w('K4 %d %d %d %d,%d,%d %s'%(int(x),int(y),int(ms),r,g,b,str(txt)))"
+    "  import time",
+    "  r,g,b=0,255,0",
+    "  try:",
+    "   if isinstance(col,(list,tuple)) and len(col)>=3:r,g,b=int(col[0]),int(col[1]),int(col[2])",
+    "   elif isinstance(col,int):r,g,b=(col>>16)&255,(col>>8)&255,col&255",
+    "   else:",
+    "    h=str(col).strip().lstrip('#')",
+    "    if len(h)>=6:r,g,b=int(h[0:2],16),int(h[2:4],16),int(h[4:6],16)",
+    "  except Exception:pass",
+    "  d=int(float(ms)*1000) if float(ms)<=30 else int(float(ms))",
+    "  t=str(txt).strip().replace(' ','_')",
+    "  s._w('K4 %d %d %d %d,%d,%d %s'%(int(x)+40,int(y),d,r,g,b,t));time.sleep_ms(80)"
   ]},
   media_act: { deps: ['_w'], code: [
-    " def media_act(s,act,name,val=1000):",
-    "  a=str(act);n=str(name)",
-    "  if a=='take_pic':s._w('K2 %s'%n)",
-    "  elif a=='show_pic':s._w('K1 %s %d'%(n,int(val)))",
-    "  elif a=='rec_audio':s._w('K61 %s %d'%(n,int(val)))",
-    "  elif a=='play_audio':s._w('K62 %s'%n)"
+    " def media_act(s,act,name,val=3):",
+    "  import time;a=str(act);n=str(name).strip()",
+    "  def _p(base):",
+    "   return n if n.startswith('/') else base+n",
+    "  v=float(val)",
+    "  ms=int(v*1000) if v<=60 else int(v)",
+    "  sec=max(1,int(v/1000) if v>60 else int(v))",
+    "  if a in ('take_pic','take_pic_flash'):s._w('K2 %s'%_p('/flash/'));time.sleep_ms(300)",
+    "  elif a=='take_pic_sd':s._w('K2 %s'%_p('/sd/'));time.sleep_ms(300)",
+    "  elif a in ('show_pic','show_pic_flash'):s._w('K1 %s %d'%(_p('/flash/'),ms));time.sleep_ms(120)",
+    "  elif a=='show_pic_sd':s._w('K1 %s %d'%(_p('/sd/'),ms));time.sleep_ms(120)",
+    "  elif a=='rec_audio':s._w('K61 %s %d'%(_p('/sd/'),sec));time.sleep_ms(120)",
+    "  elif a=='play_audio':s._w('K62 %s'%_p('/sd/'));time.sleep_ms(120)"
   ]},
   btn: { deps: ['update'], code: [
     " def btn(s,b):",
@@ -128,13 +150,22 @@ const MPY_METHODS = {
     "  if b=='AB' and s.bab:s.bab=0;return True",
     "  return False"
   ]},
-  get_ver: { deps: ['_w', 'update'], code: [
+  get_ver: { deps: ['_w'], code: [
     " def get_ver(s):",
     "  import time",
-    "  if not s.ver:",
-    "   for _ in range(4):",
-    "    s._w('K0');time.sleep_ms(260);s.update()",
-    "    if s.ver:break",
+    "  if s.ver:return s.ver",
+    "  if s.u is None:s.init()",
+    "  if s.ver:return s.ver",
+    "  for _ in range(4):",
+    "   if s.u.any():s.u.read()",
+    "   s._w('K0');time.sleep_ms(260)",
+    "   raw=s.u.read()",
+    "   if raw:",
+    "    try:t=raw.decode()",
+    "    except Exception:t=''.join(chr(b) for b in raw if 9<=b<127)",
+    "    for ln in t.split('\\n'):",
+    "     ln=ln.strip()",
+    "     if ln.startswith('K0 '):s.ver=ln[3:].strip();return s.ver",
     "  return s.ver"
   ]},
   get_box: { deps: ['update'], code: [
@@ -168,7 +199,9 @@ const MPY_METHODS = {
     "  if a=='cal':s._w('K16')",
     "  elif a=='sw0':s._w('K18 0')",
     "  elif a=='sw1':s._w('K18 1')",
-    "  elif a=='sw2':s._w('K18 2')"
+    "  elif a=='sw2':s._w('K18 2')",
+    "  elif a=='sw3':s._w('K18 3')",
+    "  elif a=='sw9':s._w('K18 9')"
   ]},
   scan_type: { deps: ['_w'], code: [
     " def scan_type(s,tp):s._w('K21 %d'%int(tp))"
@@ -414,7 +447,7 @@ class FutureKoi2I2CExtension {
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==12)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==13)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -424,10 +457,10 @@ class FutureKoi2I2CExtension {
         }
         if (isReporter) {
           const out = await board.repl.execLine(`print('$tmp=', ${pyLine})\r\n`, timeout);
-          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           if (typeof out === 'string' && out.includes('$tmp=')) {
-            return out.split('$tmp=')[1].trim();
+            return out.split('$tmp=')[1].split(/[\r\n]/)[0].trim();
           }
+          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           return out;
         }
         await board.repl.execLine(`${pyLine}\r\n`, timeout);
@@ -494,7 +527,7 @@ class FutureKoi2I2CExtension {
           blockType: 'command',
           text: 'KOI2 螢幕顯示文字 [TEXT] X[X] Y[Y] 停留[MS]ms 顏色[COLOR]',
           arguments: {
-            TEXT: { type: 'string', defaultValue: 'Hello KOI2' },
+            TEXT: { type: 'string', defaultValue: 'Hello' },
             X: { type: 'number', defaultValue: 10 },
             Y: { type: 'number', defaultValue: 10 },
             MS: { type: 'number', defaultValue: 2000 },
@@ -504,11 +537,11 @@ class FutureKoi2I2CExtension {
         {
           opcode: 'koiMediaAction',
           blockType: 'command',
-          text: 'KOI2 [ACTION] 檔名 [NAME] 時間(ms/秒) [VAL]',
+          text: 'KOI2 [ACTION] 檔名 [NAME] 時間(秒) [VAL]',
           arguments: {
-            ACTION: { type: 'string', menu: 'KOI_MEDIA', defaultValue: 'take_pic' },
+            ACTION: { type: 'string', menu: 'KOI_MEDIA', defaultValue: 'take_pic_flash' },
             NAME: { type: 'string', defaultValue: 'pic.jpg' },
-            VAL: { type: 'number', defaultValue: 2000 }
+            VAL: { type: 'number', defaultValue: 3 }
           }
         },
         {
@@ -646,10 +679,12 @@ class FutureKoi2I2CExtension {
         KOI_MEDIA: {
           acceptReporters: true,
           items: [
-            { text: '拍照存檔', value: 'take_pic' },
-            { text: '顯示圖片(ms)', value: 'show_pic' },
-            { text: '錄音(秒)', value: 'rec_audio' },
-            { text: '播放音訊', value: 'play_audio' }
+            { text: '拍照存檔 (內建Flash)', value: 'take_pic_flash' },
+            { text: '顯示圖片 (內建Flash)', value: 'show_pic_flash' },
+            { text: '拍照存檔 (SD卡)', value: 'take_pic_sd' },
+            { text: '顯示圖片 (SD卡)', value: 'show_pic_sd' },
+            { text: '錄音 (SD卡, 秒)', value: 'rec_audio' },
+            { text: '播放音訊 (SD卡)', value: 'play_audio' }
           ]
         },
         KOI_BTN: {
@@ -694,9 +729,9 @@ class FutureKoi2I2CExtension {
             { text: '人臉總數', value: '8' },
             { text: '男性人數', value: '9' },
             { text: '女性人數', value: '13' },
-            { text: '微笑 (1/0)', value: '10' },
-            { text: '戴眼鏡 (1/0)', value: '11' },
-            { text: '張嘴 (1/0)', value: '12' },
+            { text: '張嘴人數', value: '10' },
+            { text: '微笑人數', value: '11' },
+            { text: '戴眼鏡人數', value: '12' },
             { text: '人臉框 X', value: '0' },
             { text: '人臉框 Y', value: '1' },
             { text: '人臉框寬 W', value: '2' },
@@ -707,9 +742,11 @@ class FutureKoi2I2CExtension {
           acceptReporters: true,
           items: [
             { text: '校準色塊 / 巡線顏色', value: 'cal' },
-            { text: '切換色塊/巡線 ID 0', value: 'sw0' },
-            { text: '切換色塊/巡線 ID 1', value: 'sw1' },
-            { text: '切換色塊/巡線 ID 2', value: 'sw2' }
+            { text: '紅色 (ID 0)', value: 'sw0' },
+            { text: '藍色 (ID 1)', value: 'sw1' },
+            { text: '綠色 (ID 2)', value: 'sw2' },
+            { text: '黃色/黑色 (ID 3)', value: 'sw3' },
+            { text: '自訂色塊 (ID 9)', value: 'sw9' }
           ]
         },
         KOI_SCAN: {
@@ -752,11 +789,11 @@ class FutureKoi2I2CExtension {
   }
   koiMediaAction(args) {
     return this._execRepl(
-      `_kb_koi2.media_act(${this._pyQuote((args && args.ACTION) || 'take_pic')}, ${this._pyQuote((args && args.NAME) || 'pic.jpg')}, ${Number((args && args.VAL) || 2000)})`
+      `_kb_koi2.media_act(${this._pyQuote((args && args.ACTION) || 'take_pic_flash')}, ${this._pyQuote((args && args.NAME) || 'pic.jpg')}, ${Number((args && args.VAL) || 3)})`
     );
   }
   koiBtnPressed(args) { return this._execRepl(`_kb_koi2.btn(${this._pyQuote((args && args.BTN) || 'A')})`, true); }
-  koiVersion() { return this._execRepl('_kb_koi2.get_ver()', true, 2500); }
+  koiVersion() { return this._execRepl('_kb_koi2.get_ver()', true, 4500); }
   koiGetBox(args) { return this._execRepl(`_kb_koi2.get_box(${Number((args && args.FIELD) || 0)})`, true); }
   koiGetLine(args) { return this._execRepl(`_kb_koi2.get_line(${Number((args && args.FIELD) || 0)})`, true); }
   koiGetResult(args) { return this._execRepl(`_kb_koi2.get_res(${this._pyQuote((args && args.FIELD) || 'str')})`, true); }
