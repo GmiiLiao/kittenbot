@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=20",
+  " _v=21",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -128,11 +128,11 @@ const MPY_METHODS = {
     "   return dx,dy",
     "  return 0.0,(0.5*(ds[0]+ds[1])/360.0)*s.wc"
   ]},
-  sb_get_metric: { deps: ['sb_get_fused_yaw', 'sb_get_enc_yaw', 'sb_get_compass_yaw', '_dxy'], code: [
+  sb_get_metric: { deps: ['sb_get_fused_yaw', 'sb_get_enc_yaw', 'sb_get_compass_yaw', '_dxy', '_w'], code: [
     " def sb_get_metric(s,m='fused_yaw'):",
     "  import math;k=str(m)",
-    "  if k=='fused_yaw':return s.sb_get_fused_yaw(True)",
-    "  if k=='enc_yaw':return s.sb_get_enc_yaw(True)",
+    "  if k=='fused_yaw':return round(s._w(s.sb_get_fused_yaw(True)),2)",
+    "  if k=='enc_yaw':return round(s._w(s.sb_get_enc_yaw(True)),2)",
     "  if k=='comp_yaw':return s.sb_get_compass_yaw()",
     "  dx,dy=s._dxy(True)",
     "  if k=='strafe_cm':return round(dx,2)",
@@ -160,10 +160,10 @@ const MPY_METHODS = {
     "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(6)",
     "  elif s.ml is not None:s.ml.stop();s.mr.stop()"
   ]},
-  sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels'], code: [
+  sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels', '_w'], code: [
     " def sb_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
     "  import math;s._upd()",
-    "  ey=float(target_yaw)-s.sb_get_fused_yaw(False);s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
+    "  ey=s._w(float(target_yaw)-s.sb_get_fused_yaw(False));s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
     "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
     "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
     "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
@@ -187,10 +187,13 @@ const MPY_METHODS = {
     "     s.sb_step(target_yaw,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
   ]},
-  sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels'], code: [
+  sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels', '_w'], code: [
     " def sb_turn(s,mode='abs',deg=90,max_dps=200,tol=0.35,timeout_ms=5000):",
-    "  import time;s._upd()",
-    "  ty=float(deg) if str(mode)=='abs' else s.sb_get_fused_yaw(False)+float(deg)",
+    "  import time;s._upd();m=str(mode);cur=s.sb_get_fused_yaw(False);d=float(deg)",
+    "  if m=='abs':ty=cur+s._w(d-cur)",
+    "  elif m=='right':ty=cur+abs(d)",
+    "  elif m=='left':ty=cur-abs(d)",
+    "  else:ty=cur+d",
     "  mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms()",
     "  if s.em is not None:",
     "   for _ in range(3):",
@@ -440,7 +443,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==20)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==21)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -647,8 +650,10 @@ class FutureSugarBoxCarExtension {
         SB_TURN_MODE: {
           acceptReporters: true,
           items: [
-            { text: '至絕對航向角', value: 'abs' },
-            { text: '旋轉相對角度', value: 'rel' }
+            { text: '右轉 (順時針)', value: 'right' },
+            { text: '左轉 (逆時針)', value: 'left' },
+            { text: '至絕對航向角 (最短路徑)', value: 'abs' },
+            { text: '相對旋轉 (+右 / -左)', value: 'rel' }
           ]
         },
         SB_METRIC: {
