@@ -1,10 +1,9 @@
-/* 未來板 (FutureBoard ESP32) + 方糖盒 P0/P1 (GPIO32/33) 直連 KOI2 AI 鏡頭擴展插件 v1.1.0
- * 預設使用 P0 (GPIO 32) 與 P1 (GPIO 33) 連接 KOI2，完整保留未來板與方糖盒原本的 I2C 功能 (GPIO 15/21)！
- * （註：P3/P9/P14/P15/P16 屬 GD32 I2C 擴充腳位，硬體不支援 ESP32 UART）
- * 支援：
- *   1. 預設 P0/P1（並內建雙向腳位 TX/RX 自動偵測），同時可下拉切換 P2/P12、P0/P8、P13/P12 或方糖盒 I2C 埠
- *   2. 線上即時互動模式 (透過未來板 REPL 即時執行)
- *   3. 離線 MicroPython 按需精簡轉碼與下載至未來板獨立執行 (無需額外 koi2.py)
+/* 未來板 (FutureBoard ESP32) + 方糖盒 P0/P1 (GPIO32/33) KOI2 AI 鏡頭擴展插件 v2.0.0
+ * 完整核對官方 futureboard@kext/koi2.json5 與 koi2.py，將全部功能精簡整合為 12 顆下拉式積木：
+ *   1. 預設 P0 (GPIO 32) / P1 (GPIO 33) 並內建雙向腳位 TX/RX 自動偵測，完整保留未來板與方糖盒原本 I2C 功能
+ *   2. 顏色/巡線/條碼/特徵分類指令自動檢查並切換至對應 AI 模式 (16/32/256/5)，單點即可立即生效
+ *   3. 補齊色塊 XYWH / 中心 / 面積，以及巡線 X1Y1X2Y2 / 斜率 (dy/dx) / 偏角 (°) / 中心 X
+ *   4. 所有讀取與判斷積木自動即時 update(120)，線上點擊與離線 MicroPython 獨立運行皆穩定可用
  */
 const EXT_ID = 'futureKoi2I2C';
 
@@ -13,9 +12,9 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
-  " _v=14",
+  " _v=15",
   " def __init__(s):",
-  "  s.u=None;s.tx=32;s.rx=33;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
+  "  s.u=None;s.tx=32;s.rx=33;s.mode=-1;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
 const MPY_FOOTER = ["_kb_koi2=_KBKoi2I2C()"];
 const MPY_METHODS = {
@@ -86,7 +85,6 @@ const MPY_METHODS = {
     "       elif k=='K42' and len(c)>=3:s.txt=c[1];s.num=float(c[2]);s.ut=time.ticks_ms()",
     "       elif k=='K15' and len(c)>=5:s.box=[_i(x) for x in c[1:5]];s.ut=time.ticks_ms()",
     "       elif k=='K19' and len(c)>=5:s.line=[_i(x) for x in c[1:5]];s.ut=time.ticks_ms()",
-    "       elif k=='K65' and len(c)>=2:s.txt='-'.join(c[1:]);s.ut=time.ticks_ms()",
     "       elif k=='K34' and len(c)>=5:",
     "        vals=[_i(x) for x in c[1:14]]",
     "        while len(vals)<13:vals.append(-1)",
@@ -102,7 +100,7 @@ const MPY_METHODS = {
   ]},
   set_model: { deps: ['_w'], code: [
     " def set_model(s,m):",
-    "  import time;m=int(m)",
+    "  import time;m=int(m);s.mode=m",
     "  if m==9:s.num=0",
     "  elif m==4:s.num=-1",
     "  elif m==5:s.num=5",
@@ -114,9 +112,7 @@ const MPY_METHODS = {
     " def cam_cfg(s,act):",
     "  import time;a=str(act)",
     "  if a=='dir_0':s.dir=0;s._w('K6 0')",
-    "  elif a=='dir_1':s.dir=1;s._w('K6 1')",
     "  elif a=='dir_2':s.dir=2;s._w('K6 2')",
-    "  elif a=='dir_3':s.dir=3;s._w('K6 3')",
     "  elif a=='mir_1':s.mir=1;s._w('K7 1')",
     "  elif a=='mir_0':s.mir=0;s._w('K7 0')",
     "  time.sleep_ms(120)"
@@ -139,8 +135,7 @@ const MPY_METHODS = {
   media_act: { deps: ['_w'], code: [
     " def media_act(s,act,name,val=3):",
     "  import time;a=str(act);n=str(name).strip()",
-    "  def _p(base):",
-    "   return n if n.startswith('/') else base+n",
+    "  def _p(base):return n if n.startswith('/') else base+n",
     "  v=float(val)",
     "  ms=int(v*1000) if v<=60 else int(v)",
     "  sec=max(1,int(v/1000) if v>60 else int(v))",
@@ -151,13 +146,30 @@ const MPY_METHODS = {
     "  elif a=='rec_audio':s._w('K61 %s %d'%(_p('/sd/'),sec));time.sleep_ms(120)",
     "  elif a=='play_audio':s._w('K62 %s'%_p('/sd/'));time.sleep_ms(120)"
   ]},
-  btn: { deps: ['update'], code: [
-    " def btn(s,b):",
-    "  s.update();b=str(b)",
-    "  if b=='A' and s.ba:s.ba=0;return True",
-    "  if b=='B' and s.bb:s.bb=0;return True",
-    "  if b=='AB' and s.bab:s.bab=0;return True",
-    "  return False"
+  get_coord: { deps: ['update'], code: [
+    " def get_coord(s,fld):",
+    "  import math;s.update(120);f=str(fld)",
+    "  if f=='box_0':return s.box[0]",
+    "  if f=='box_1':return s.box[1]",
+    "  if f=='box_2':return s.box[2]",
+    "  if f=='box_3':return s.box[3]",
+    "  if f=='box_cx':return int(s.box[0]+s.box[2]/2) if s.box[0]>=0 and s.box[2]>=0 else -1",
+    "  if f=='box_cy':return int(s.box[1]+s.box[3]/2) if s.box[1]>=0 and s.box[3]>=0 else -1",
+    "  if f=='box_area':return int(s.box[2]*s.box[3]) if s.box[2]>=0 and s.box[3]>=0 else -1",
+    "  if f=='line_0':return s.line[0]",
+    "  if f=='line_1':return s.line[1]",
+    "  if f=='line_2':return s.line[2]",
+    "  if f=='line_3':return s.line[3]",
+    "  if f=='line_mx':return int((s.line[0]+s.line[2])/2) if s.line[0]>=0 and s.line[2]>=0 else -1",
+    "  if f=='line_slope':",
+    "   if s.line[0]<0 or s.line[2]<0:return -1",
+    "   dx=s.line[2]-s.line[0];dy=s.line[3]-s.line[1]",
+    "   return 999.0 if dx==0 else round(float(dy)/float(dx),2)",
+    "  if f=='line_angle':",
+    "   if s.line[0]<0 or s.line[2]<0:return -1",
+    "   dx=s.line[2]-s.line[0];dy=s.line[3]-s.line[1]",
+    "   return round(math.degrees(math.atan2(dx,dy)),1)",
+    "  return -1"
   ]},
   get_ver: { deps: ['_w'], code: [
     " def get_ver(s):",
@@ -177,19 +189,11 @@ const MPY_METHODS = {
     "     if ln.startswith('K0 '):s.ver=ln[3:].strip();return s.ver",
     "  return s.ver"
   ]},
-  get_box: { deps: ['update'], code: [
-    " def get_box(s,idx):",
-    "  s.update(120)",
-    "  return s.box[int(idx)] if 0<=int(idx)<4 else -1"
-  ]},
-  get_line: { deps: ['update'], code: [
-    " def get_line(s,idx):",
-    "  s.update(120)",
-    "  return s.line[int(idx)] if 0<=int(idx)<4 else -1"
-  ]},
-  get_res: { deps: ['update'], code: [
+  get_res: { deps: ['update', 'get_ver'], code: [
     " def get_res(s,fld):",
-    "  s.update(120);f=str(fld)",
+    "  f=str(fld)",
+    "  if f=='ver':return s.get_ver()",
+    "  s.update(120)",
     "  if f=='str':return s.txt",
     "  if f=='num':return s.num",
     "  if f=='conf':",
@@ -206,34 +210,50 @@ const MPY_METHODS = {
     "  if i==13:return int(s.fa[8])-int(s.fa[9]) if s.fa[8]>=0 and s.fa[9]>=0 else -1",
     "  return s.fa[i] if 0<=i<len(s.fa) else -1"
   ]},
-  color_act: { deps: ['_w'], code: [
-    " def color_act(s,act):",
-    "  a=str(act)",
-    "  if a=='cal':s._w('K16')",
-    "  elif a=='sw0':s._w('K18 0')",
-    "  elif a=='sw1':s._w('K18 1')",
-    "  elif a=='sw2':s._w('K18 2')",
-    "  elif a=='sw3':s._w('K18 3')",
-    "  elif a=='sw9':s._w('K18 9')"
+  check_cond: { deps: ['update'], code: [
+    " def check_cond(s,cond):",
+    "  s.update(120);c=str(cond)",
+    "  if c in ('A','btn_A') and s.ba:s.ba=0;return True",
+    "  if c in ('B','btn_B') and s.bb:s.bb=0;return True",
+    "  if c in ('AB','btn_AB') and s.bab:s.bab=0;return True",
+    "  if c=='mask':return s.txt=='with-mask'",
+    "  return False"
   ]},
-  scan_type: { deps: ['_w'], code: [
-    " def scan_type(s,tp):s._w('K21 %d'%int(tp))"
+  cl_act: { deps: ['set_model', '_w'], code: [
+    " def cl_act(s,act):",
+    "  import time;a=str(act)",
+    "  if a.startswith('blob_'):",
+    "   if s.mode!=16:s.set_model(16)",
+    "   sub=a[5:]",
+    "   if sub=='cal':s._w('K16')",
+    "   else:s._w('K18 %d'%int(sub))",
+    "  elif a.startswith('line_'):",
+    "   if s.mode!=32:s.set_model(32)",
+    "   sub=a[5:]",
+    "   if sub=='cal':s._w('K16')",
+    "   else:s._w('K18 %d'%int(sub))",
+    "  elif a.startswith('scan_'):",
+    "   if s.mode!=256:s.set_model(256)",
+    "   s._w('K21 %d'%int(a[5:]))",
+    "  time.sleep_ms(120)"
   ]},
-  asr_add: { deps: ['_w'], code: [
-    " def asr_add(s,key):s._w('K64 %s'%str(key))"
-  ]},
-  cls_cmd: { deps: ['_w'], code: [
+  cls_cmd: { deps: ['set_model', '_w', 'update'], code: [
     " def cls_cmd(s,act,tag=''):",
-    "  a=str(act);t=str(tag)",
-    "  if a=='add':s._w('K41 %s'%t)",
-    "  elif a=='get':s._w('K42')",
-    "  elif a=='target':s._w('K42 %s'%t)",
-    "  elif a=='save':s._w('K43 %s'%t)",
-    "  elif a=='load':s._w('K44 %s'%t)",
-    "  elif a=='reset':s._w('K45')"
+    "  import time;a=str(act);t=str(tag).strip()",
+    "  if s.mode!=5:s.set_model(5)",
+    "  def _p(base):return t if t.startswith('/') else base+t",
+    "  if a=='add':s._w('K41 %s'%t);time.sleep_ms(150)",
+    "  elif a=='get':s._w('K42');time.sleep_ms(200);s.update(150)",
+    "  elif a=='target':s._w('K42 %s'%t);time.sleep_ms(200);s.update(150)",
+    "  elif a in ('save','save_flash'):s._w('K43 %s'%_p('/flash/'));time.sleep_ms(250)",
+    "  elif a in ('load','load_flash'):s._w('K44 %s'%_p('/flash/'));time.sleep_ms(250)",
+    "  elif a=='save_sd':s._w('K43 %s'%_p('/sd/'));time.sleep_ms(250)",
+    "  elif a=='load_sd':s._w('K44 %s'%_p('/sd/'));time.sleep_ms(250)",
+    "  elif a=='reset':s._w('K45');time.sleep_ms(150)"
   ]},
-  send_raw: { deps: ['_w'], code: [
-    " def send_raw(s,cmd):s._w(str(cmd))"
+  send_raw: { deps: ['_w', 'update'], code: [
+    " def send_raw(s,cmd):",
+    "  import time;s._w(str(cmd));time.sleep_ms(120);s.update(100)"
   ]}
 };
 const MPY_ORDER = Object.keys(MPY_METHODS);
@@ -372,8 +392,8 @@ class FutureKoi2I2CExtension {
     this._hookedGens.add(gen);
 
     const menus = [
-      'KOI_PORT', 'KOI_MODEL', 'KOI_CAM', 'KOI_MEDIA', 'KOI_BTN', 'KOI_BOX',
-      'KOI_LINE', 'KOI_RES', 'KOI_FACE', 'KOI_COLOR', 'KOI_SCAN', 'KOI_CLS'
+      'KOI_PORT', 'KOI_MODEL', 'KOI_CAM', 'KOI_MEDIA', 'KOI_COORD',
+      'KOI_RES', 'KOI_FACE', 'KOI_COND', 'KOI_CL', 'KOI_CLS'
     ];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
@@ -406,22 +426,17 @@ class FutureKoi2I2CExtension {
       const rx = Number(parts[1]) || 33;
       return `_kb_koi2.init(${tx}, ${rx}, 1)`;
     });
-    regCmd('koiUpdate', ['update'], () => `_kb_koi2.update()`);
     regCmd('koiSetModel', ['set_model'], (g, b) => `_kb_koi2.set_model(${this._getNumArg(g, b, 'MODEL', 9)})`);
     regCmd('koiCamera', ['cam_cfg'], (g, b) => `_kb_koi2.cam_cfg(${this._getStrArg(g, b, 'ACTION', 'dir_0')})`);
     regCmd('koiDisplayText', ['show_text'], (g, b) => `_kb_koi2.show_text(${this._getStrArg(g, b, 'TEXT', 'Hello')}, ${this._getNumArg(g, b, 'X', 10)}, ${this._getNumArg(g, b, 'Y', 10)}, ${this._getNumArg(g, b, 'MS', 2000)}, ${this._getStrArg(g, b, 'COLOR', '#00ff00')})`);
-    regCmd('koiMediaAction', ['media_act'], (g, b) => `_kb_koi2.media_act(${this._getStrArg(g, b, 'ACTION', 'take_pic')}, ${this._getStrArg(g, b, 'NAME', 'pic.jpg')}, ${this._getNumArg(g, b, 'VAL', 2000)})`);
-    regRep('koiBtnPressed', ['btn'], (g, b) => `_kb_koi2.btn(${this._getStrArg(g, b, 'BTN', 'A')})`);
-    regRep('koiVersion', ['get_ver'], () => `_kb_koi2.get_ver()`);
+    regCmd('koiMediaAction', ['media_act'], (g, b) => `_kb_koi2.media_act(${this._getStrArg(g, b, 'ACTION', 'take_pic_flash')}, ${this._getStrArg(g, b, 'NAME', 'pic.jpg')}, ${this._getNumArg(g, b, 'VAL', 3)})`);
 
-    regRep('koiGetBox', ['get_box'], (g, b) => `_kb_koi2.get_box(${this._getNumArg(g, b, 'FIELD', 0)})`);
-    regRep('koiGetLine', ['get_line'], (g, b) => `_kb_koi2.get_line(${this._getNumArg(g, b, 'FIELD', 0)})`);
+    regRep('koiGetCoord', ['get_coord'], (g, b) => `_kb_koi2.get_coord(${this._getStrArg(g, b, 'FIELD', 'box_0')})`);
     regRep('koiGetResult', ['get_res'], (g, b) => `_kb_koi2.get_res(${this._getStrArg(g, b, 'FIELD', 'str')})`);
     regRep('koiGetFaceAttr', ['get_face'], (g, b) => `_kb_koi2.get_face(${this._getNumArg(g, b, 'ATTR', 8)})`);
+    regRep('koiBtnPressed', ['check_cond'], (g, b) => `_kb_koi2.check_cond(${this._getStrArg(g, b, 'COND', 'btn_A')})`);
 
-    regCmd('koiColorAction', ['color_act'], (g, b) => `_kb_koi2.color_act(${this._getStrArg(g, b, 'ACTION', 'cal')})`);
-    regCmd('koiScanType', ['scan_type'], (g, b) => `_kb_koi2.scan_type(${this._getNumArg(g, b, 'TYPE', 0)})`);
-    regCmd('koiAsrAdd', ['asr_add'], (g, b) => `_kb_koi2.asr_add(${this._getStrArg(g, b, 'KEY', 'hello')})`);
+    regCmd('koiColorLineAction', ['cl_act'], (g, b) => `_kb_koi2.cl_act(${this._getStrArg(g, b, 'ACTION', 'blob_cal')})`);
     regCmd('koiClassifierCmd', ['cls_cmd'], (g, b) => `_kb_koi2.cls_cmd(${this._getStrArg(g, b, 'ACTION', 'add')}, ${this._getStrArg(g, b, 'TAG', 'tag1')})`);
     regCmd('koiSendRaw', ['send_raw'], (g, b) => `_kb_koi2.send_raw(${this._getStrArg(g, b, 'CMD', 'K0')})`);
   }
@@ -455,12 +470,12 @@ class FutureKoi2I2CExtension {
     return null;
   }
 
-  async _execRepl(pyLine, isReporter = false, timeout = 3000) {
+  async _execRepl(pyLine, isReporter = false, timeout = 3500) {
     const board = this._getConnectedBoard();
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==14)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==15)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -505,7 +520,7 @@ class FutureKoi2I2CExtension {
       menuIconURI,
       blockIconURI: menuIconURI,
       blocks: [
-        { func: 'noop', blockType: 'divlabel', text: '1. 初始化與鏡頭基本控制 (預設 P0/P1，保留 I2C 功能)' },
+        { func: 'noop', blockType: 'divlabel', text: '1. 連線與鏡頭控制 (預設 P0/P1，保留 I2C)' },
         {
           opcode: 'koiInit',
           blockType: 'command',
@@ -513,11 +528,6 @@ class FutureKoi2I2CExtension {
           arguments: {
             PORT: { type: 'string', menu: 'KOI_PORT', defaultValue: '32,33' }
           }
-        },
-        {
-          opcode: 'koiUpdate',
-          blockType: 'command',
-          text: '讀取並更新 KOI2 辨識資料 (放入重複迴圈)'
         },
         {
           opcode: 'koiSetModel',
@@ -550,42 +560,21 @@ class FutureKoi2I2CExtension {
         {
           opcode: 'koiMediaAction',
           blockType: 'command',
-          text: 'KOI2 [ACTION] 檔名 [NAME] 時間(秒) [VAL]',
+          text: 'KOI2 媒體 [ACTION] 檔名 [NAME] 時間(秒) [VAL]',
           arguments: {
             ACTION: { type: 'string', menu: 'KOI_MEDIA', defaultValue: 'take_pic_flash' },
             NAME: { type: 'string', defaultValue: 'pic.jpg' },
             VAL: { type: 'number', defaultValue: 3 }
-          }
-        },
-        {
-          opcode: 'koiBtnPressed',
-          blockType: 'Boolean',
-          text: 'KOI2 按鍵 [BTN] 被按下?',
-          arguments: {
-            BTN: { type: 'string', menu: 'KOI_BTN', defaultValue: 'A' }
-          }
-        },
-        {
-          opcode: 'koiVersion',
-          blockType: 'reporter',
-          text: 'KOI2 韌體版本',
+          },
           sepafter: 36
         },
-        { func: 'noop', blockType: 'divlabel', text: '2. 辨識結果讀取' },
+        { func: 'noop', blockType: 'divlabel', text: '2. 辨識數值與狀態讀取 (自動即時更新)' },
         {
-          opcode: 'koiGetBox',
+          opcode: 'koiGetCoord',
           blockType: 'reporter',
-          text: 'KOI2 目標方框 [FIELD]',
+          text: 'KOI2 色塊/目標/巡線 [FIELD]',
           arguments: {
-            FIELD: { type: 'string', menu: 'KOI_BOX', defaultValue: '0' }
-          }
-        },
-        {
-          opcode: 'koiGetLine',
-          blockType: 'reporter',
-          text: 'KOI2 巡線座標 [FIELD]',
-          arguments: {
-            FIELD: { type: 'string', menu: 'KOI_LINE', defaultValue: '0' }
+            FIELD: { type: 'string', menu: 'KOI_COORD', defaultValue: 'box_0' }
           }
         },
         {
@@ -602,32 +591,24 @@ class FutureKoi2I2CExtension {
           text: 'KOI2 人臉屬性 [ATTR]',
           arguments: {
             ATTR: { type: 'string', menu: 'KOI_FACE', defaultValue: '8' }
+          }
+        },
+        {
+          opcode: 'koiBtnPressed',
+          blockType: 'Boolean',
+          text: 'KOI2 狀態 [COND]?',
+          arguments: {
+            COND: { type: 'string', menu: 'KOI_COND', defaultValue: 'btn_A' }
           },
           sepafter: 36
         },
-        { func: 'noop', blockType: 'divlabel', text: '3. 顏色 / 巡線 / 條碼 / 語音 / 特徵分類' },
+        { func: 'noop', blockType: 'divlabel', text: '3. 色塊 / 巡線 / 條碼 / 特徵分類 (自動切模式)' },
         {
-          opcode: 'koiColorAction',
+          opcode: 'koiColorLineAction',
           blockType: 'command',
-          text: 'KOI2 顏色/巡線 [ACTION]',
+          text: 'KOI2 色塊/巡線/條碼 [ACTION]',
           arguments: {
-            ACTION: { type: 'string', menu: 'KOI_COLOR', defaultValue: 'cal' }
-          }
-        },
-        {
-          opcode: 'koiScanType',
-          blockType: 'command',
-          text: 'KOI2 條碼掃描切換 [TYPE]',
-          arguments: {
-            TYPE: { type: 'string', menu: 'KOI_SCAN', defaultValue: '0' }
-          }
-        },
-        {
-          opcode: 'koiAsrAdd',
-          blockType: 'command',
-          text: 'KOI2 語音辨識新增關鍵字 [KEY]',
-          arguments: {
-            KEY: { type: 'string', defaultValue: 'hello' }
+            ACTION: { type: 'string', menu: 'KOI_CL', defaultValue: 'blob_cal' }
           }
         },
         {
@@ -636,7 +617,7 @@ class FutureKoi2I2CExtension {
           text: 'KOI2 特徵分類 [ACTION] 標籤/檔名 [TAG]',
           arguments: {
             ACTION: { type: 'string', menu: 'KOI_CLS', defaultValue: 'add' },
-            TAG: { type: 'string', defaultValue: 'tag1' }
+            TAG: { type: 'string', defaultValue: 'A' }
           }
         },
         {
@@ -670,12 +651,12 @@ class FutureKoi2I2CExtension {
             { text: '條碼/QR掃描 (CodeScan)', value: '256' },
             { text: '口罩偵測 (MaskDetection)', value: '7' },
             { text: '交通標誌 (TrafficSign)', value: '1' },
+            { text: '20類物體 (ObjectTracking)', value: '2' },
             { text: '數字辨識 (Number)', value: '4' },
             { text: '字母辨識 (Letter)', value: '6' },
-            { text: '物件追蹤 (ObjectTracking)', value: '2' },
-            { text: '自訂模型 (CustomModel)', value: '3' },
             { text: 'KModel影像分類', value: '49' },
-            { text: '無/關閉模型 (None)', value: '0' }
+            { text: '自訂模型 (CustomModel)', value: '3' },
+            { text: '關閉模型 (None)', value: '0' }
           ]
         },
         KOI_CAM: {
@@ -683,8 +664,6 @@ class FutureKoi2I2CExtension {
           items: [
             { text: '前置鏡頭 (0°)', value: 'dir_0' },
             { text: '後置鏡頭 (180°)', value: 'dir_2' },
-            { text: '旋轉 90° (僅預覽/不支援AI)', value: 'dir_1' },
-            { text: '旋轉 270° (僅預覽/不支援AI)', value: 'dir_3' },
             { text: '開啟畫面鏡像', value: 'mir_1' },
             { text: '關閉畫面鏡像', value: 'mir_0' }
           ]
@@ -696,44 +675,38 @@ class FutureKoi2I2CExtension {
             { text: '顯示圖片 (內建Flash)', value: 'show_pic_flash' },
             { text: '拍照存檔 (SD卡)', value: 'take_pic_sd' },
             { text: '顯示圖片 (SD卡)', value: 'show_pic_sd' },
-            { text: '錄音 (SD卡, 秒)', value: 'rec_audio' },
+            { text: '錄音 (SD卡)', value: 'rec_audio' },
             { text: '播放音訊 (SD卡)', value: 'play_audio' }
           ]
         },
-        KOI_BTN: {
+        KOI_COORD: {
           acceptReporters: true,
           items: [
-            { text: 'A 鍵', value: 'A' },
-            { text: 'B 鍵', value: 'B' },
-            { text: 'A+B 鍵', value: 'AB' }
-          ]
-        },
-        KOI_BOX: {
-          acceptReporters: true,
-          items: [
-            { text: 'X 座標', value: '0' },
-            { text: 'Y 座標', value: '1' },
-            { text: '寬度 W', value: '2' },
-            { text: '高度 H', value: '3' }
-          ]
-        },
-        KOI_LINE: {
-          acceptReporters: true,
-          items: [
-            { text: '起點 X1', value: '0' },
-            { text: '起點 Y1', value: '1' },
-            { text: '終點 X2', value: '2' },
-            { text: '終點 Y2', value: '3' }
+            { text: '目標/色塊 X', value: 'box_0' },
+            { text: '目標/色塊 Y', value: 'box_1' },
+            { text: '目標/色塊 寬 W', value: 'box_2' },
+            { text: '目標/色塊 高 H', value: 'box_3' },
+            { text: '目標/色塊 中心 X', value: 'box_cx' },
+            { text: '目標/色塊 中心 Y', value: 'box_cy' },
+            { text: '目標/色塊 面積 (W×H)', value: 'box_area' },
+            { text: '巡線 起點 X1', value: 'line_0' },
+            { text: '巡線 起點 Y1', value: 'line_1' },
+            { text: '巡線 終點 X2', value: 'line_2' },
+            { text: '巡線 終點 Y2', value: 'line_3' },
+            { text: '巡線 斜率 (dy/dx)', value: 'line_slope' },
+            { text: '巡線 偏角 (°)', value: 'line_angle' },
+            { text: '巡線 中心 X', value: 'line_mx' }
           ]
         },
         KOI_RES: {
           acceptReporters: true,
           items: [
-            { text: '文字 / 條碼 / 標籤', value: 'str' },
-            { text: '數值 / 數量 / ID', value: 'num' },
-            { text: '信心度 / 相似度 (%)', value: 'conf' },
+            { text: '文字 / 條碼 / 標籤 / 物體', value: 'str' },
+            { text: '數值 / 數字 / 自訂ID', value: 'num' },
+            { text: '相似度 / 信心度 (%)', value: 'conf' },
             { text: 'KModel 分類索引', value: 'cls_idx' },
-            { text: 'KModel 分類信心度 (%)', value: 'cls_conf' }
+            { text: 'KModel 分類信心度 (%)', value: 'cls_conf' },
+            { text: 'KOI2 韌體版本', value: 'ver' }
           ]
         },
         KOI_FACE: {
@@ -745,29 +718,41 @@ class FutureKoi2I2CExtension {
             { text: '張嘴人數', value: '10' },
             { text: '微笑人數', value: '11' },
             { text: '戴眼鏡人數', value: '12' },
-            { text: '人臉框 X', value: '0' },
-            { text: '人臉框 Y', value: '1' },
-            { text: '人臉框寬 W', value: '2' },
-            { text: '人臉框高 H', value: '3' }
+            { text: '主臉是否男性 (1/0)', value: '4' },
+            { text: '主臉是否張嘴 (1/0)', value: '5' },
+            { text: '主臉是否微笑 (1/0)', value: '6' },
+            { text: '主臉是否戴眼鏡 (1/0)', value: '7' },
+            { text: '主臉框 X', value: '0' },
+            { text: '主臉框 Y', value: '1' },
+            { text: '主臉框寬 W', value: '2' },
+            { text: '主臉框高 H', value: '3' }
           ]
         },
-        KOI_COLOR: {
+        KOI_COND: {
           acceptReporters: true,
           items: [
-            { text: '校準色塊 / 巡線顏色', value: 'cal' },
-            { text: '紅色 (ID 0)', value: 'sw0' },
-            { text: '藍色 (ID 1)', value: 'sw1' },
-            { text: '綠色 (ID 2)', value: 'sw2' },
-            { text: '黃色/黑色 (ID 3)', value: 'sw3' },
-            { text: '自訂色塊 (ID 9)', value: 'sw9' }
+            { text: '按鍵 A 被按下', value: 'btn_A' },
+            { text: '按鍵 B 被按下', value: 'btn_B' },
+            { text: '按鍵 A+B 被按下', value: 'btn_AB' },
+            { text: '有戴口罩', value: 'mask' }
           ]
         },
-        KOI_SCAN: {
+        KOI_CL: {
           acceptReporters: true,
           items: [
-            { text: 'QR Code', value: '0' },
-            { text: '條碼 (Barcode)', value: '1' },
-            { text: 'AprilTag', value: '2' }
+            { text: '色塊：校準目前顏色', value: 'blob_cal' },
+            { text: '色塊：紅色 (0)', value: 'blob_0' },
+            { text: '色塊：藍色 (1)', value: 'blob_1' },
+            { text: '色塊：綠色 (2)', value: 'blob_2' },
+            { text: '色塊：黃色 (3)', value: 'blob_3' },
+            { text: '色塊：自訂 (9)', value: 'blob_9' },
+            { text: '巡線：校準目前顏色', value: 'line_cal' },
+            { text: '巡線：紅色 (0)', value: 'line_0' },
+            { text: '巡線：藍色 (1)', value: 'line_1' },
+            { text: '巡線：黑色 (3)', value: 'line_3' },
+            { text: '巡線：自訂 (4)', value: 'line_4' },
+            { text: '條碼：切換 QR Code', value: 'scan_0' },
+            { text: '條碼：切換 Barcode', value: 'scan_1' }
           ]
         },
         KOI_CLS: {
@@ -776,8 +761,10 @@ class FutureKoi2I2CExtension {
             { text: '新增訓練標籤', value: 'add' },
             { text: '辨識最相似結果', value: 'get' },
             { text: '指定辨識目標標籤', value: 'target' },
-            { text: '儲存模型到 SD', value: 'save' },
-            { text: '從 SD 載入模型', value: 'load' },
+            { text: '儲存模型 (內建Flash)', value: 'save_flash' },
+            { text: '載入模型 (內建Flash)', value: 'load_flash' },
+            { text: '儲存模型 (SD卡)', value: 'save_sd' },
+            { text: '載入模型 (SD卡)', value: 'load_sd' },
             { text: '重置分類器', value: 'reset' }
           ]
         }
@@ -790,10 +777,9 @@ class FutureKoi2I2CExtension {
     const parts = raw.split(',');
     const tx = Number(parts[0]) || 32;
     const rx = Number(parts[1]) || 33;
-    return this._execRepl(`_kb_koi2.init(${tx}, ${rx}, 1)`, false, 2500);
+    return this._execRepl(`_kb_koi2.init(${tx}, ${rx}, 1)`, false, 3000);
   }
-  koiUpdate() { return this._execRepl('_kb_koi2.update()', false, 1500); }
-  koiSetModel(args) { return this._execRepl(`_kb_koi2.set_model(${Number((args && args.MODEL) ?? 9)})`, false, 2500); }
+  koiSetModel(args) { return this._execRepl(`_kb_koi2.set_model(${Number((args && args.MODEL) ?? 9)})`, false, 3500); }
   koiCamera(args) { return this._execRepl(`_kb_koi2.cam_cfg(${this._pyQuote((args && args.ACTION) || 'dir_0')})`); }
   koiDisplayText(args) {
     return this._execRepl(
@@ -805,17 +791,13 @@ class FutureKoi2I2CExtension {
       `_kb_koi2.media_act(${this._pyQuote((args && args.ACTION) || 'take_pic_flash')}, ${this._pyQuote((args && args.NAME) || 'pic.jpg')}, ${Number((args && args.VAL) || 3)})`
     );
   }
-  koiBtnPressed(args) { return this._execRepl(`_kb_koi2.btn(${this._pyQuote((args && args.BTN) || 'A')})`, true); }
-  koiVersion() { return this._execRepl('_kb_koi2.get_ver()', true, 4500); }
-  koiGetBox(args) { return this._execRepl(`_kb_koi2.get_box(${Number((args && args.FIELD) || 0)})`, true); }
-  koiGetLine(args) { return this._execRepl(`_kb_koi2.get_line(${Number((args && args.FIELD) || 0)})`, true); }
-  koiGetResult(args) { return this._execRepl(`_kb_koi2.get_res(${this._pyQuote((args && args.FIELD) || 'str')})`, true); }
+  koiGetCoord(args) { return this._execRepl(`_kb_koi2.get_coord(${this._pyQuote((args && args.FIELD) || 'box_0')})`, true); }
+  koiGetResult(args) { return this._execRepl(`_kb_koi2.get_res(${this._pyQuote((args && args.FIELD) || 'str')})`, true, 4500); }
   koiGetFaceAttr(args) { return this._execRepl(`_kb_koi2.get_face(${Number((args && args.ATTR) || 8)})`, true); }
-  koiColorAction(args) { return this._execRepl(`_kb_koi2.color_act(${this._pyQuote((args && args.ACTION) || 'cal')})`); }
-  koiScanType(args) { return this._execRepl(`_kb_koi2.scan_type(${Number((args && args.TYPE) || 0)})`); }
-  koiAsrAdd(args) { return this._execRepl(`_kb_koi2.asr_add(${this._pyQuote((args && args.KEY) || 'hello')})`); }
+  koiBtnPressed(args) { return this._execRepl(`_kb_koi2.check_cond(${this._pyQuote((args && args.COND) || 'btn_A')})`, true); }
+  koiColorLineAction(args) { return this._execRepl(`_kb_koi2.cl_act(${this._pyQuote((args && args.ACTION) || 'blob_cal')})`, false, 4000); }
   koiClassifierCmd(args) {
-    return this._execRepl(`_kb_koi2.cls_cmd(${this._pyQuote((args && args.ACTION) || 'add')}, ${this._pyQuote((args && args.TAG) || 'tag1')})`);
+    return this._execRepl(`_kb_koi2.cls_cmd(${this._pyQuote((args && args.ACTION) || 'add')}, ${this._pyQuote((args && args.TAG) || 'A')})`, false, 4000);
   }
   koiSendRaw(args) { return this._execRepl(`_kb_koi2.send_raw(${this._pyQuote((args && args.CMD) || 'K0')})`); }
 }
