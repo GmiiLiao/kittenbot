@@ -1,7 +1,9 @@
-/* 未來板 Lite AI (futureboard-lite-mpy, ESP32-S3) 板載 6軸IMU (SC7I22) + 雙編碼馬達差速航向鎖定與 PCA9685 舵機擴展插件
- * 支援：
- *   1. 線上即時互動模式 (透過未來板 Lite AI REPL 即時執行 MicroPython)
- *   2. MicroPython 按需精簡程式碼生成與上傳模式 (只輸出有用到的函式，節省主控器空間，並標記 masterExt 避免代碼模式積木變灰)
+/* 未來板 Lite AI (futureboard-lite-mpy, ESP32-S3) 板載 6軸IMU (SC7I22) + 雙輪差速 / 四輪麥輪全向車 + PCA9685 擴展插件 v2.0.0
+ * 比對方糖盒方案全面升級：
+ *   1. 支援雙輪差速車 (2WD) 與 四輪麥克納姆輪全向車 (4WD Mecanum，前進/後退/左右平移/斜移/任意角度＋航向鎖定)
+ *   2. 編碼馬達 ID 擴充為 1~8 號
+ *   3. 絕對航向角採最短路徑 [-180°, +180°)，新增明確「左轉 (逆時針) / 右轉 (順時針)」模式，修正 -90° 繞遠路 270° 問題
+ *   4. 原本 20 顆積木精簡整合為 10 顆下拉式積木，支援線上即時互動 (REPL) 與離線 MicroPython 按需精簡轉碼
  */
 const EXT_ID = 'futureLiteImuCar';
 
@@ -10,10 +12,11 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
+  " _v=20",
   " def __init__(s):",
-  "  s.imu=s.motor=s.pca=s.pl=s.pr=None;s.lid,s.rid,s.ld,s.rd=1,2,-1,1",
+  "  s.imu=s.motor=s.pca=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
-  "  s.kp,s.ki,s.kd=8.0,0.05,1.2;s.ty=s.iy=s.le=s.ho=s.al=s.ar=s.dl0=s.dr0=0.0"
+  "  s.kp,s.ki,s.kd=8.0,0.05,1.2;s.ty=s.iy=s.le=s.ho=0.0"
 ];
 const MPY_FOOTER = ["_kb_lite_car=_KBLiteImuCarHelper()"];
 const MPY_METHODS = {
@@ -25,56 +28,51 @@ const MPY_METHODS = {
     "  if s.imu is None:from sensor import IMU;s.imu=IMU()",
     "  return s.imu"
   ]},
-  _rp: { deps: [], code: [
-    " def _rp(s):",
-    "  if s.motor is None:return None,None",
-    "  import time",
-    "  try:p1=s.motor.get_position(s.lid);time.sleep_ms(6);p2=s.motor.get_position(s.rid);time.sleep_ms(6);return p1,p2",
-    "  except Exception:return None,None"
-  ]},
-  _upd: { deps: ['_rp', '_w'], code: [
+  _upd: { deps: ['_w'], code: [
     " def _upd(s):",
+    "  if s.motor is None:return",
+    "  import time",
     "  try:",
-    "   p1,p2=s._rp()",
-    "   if p1 is not None:",
-    "    p1=float(p1)",
-    "    if s.pl is None:s.pl=p1",
-    "    dl=p1-s.pl",
-    "    if abs(dl)>180.0:dl=s._w(dl)",
-    "    s.pl=p1;s.al+=dl*s.ld",
-    "   if p2 is not None:",
-    "    p2=float(p2)",
-    "    if s.pr is None:s.pr=p2",
-    "    dr=p2-s.pr",
-    "    if abs(dr)>180.0:dr=s._w(dr)",
-    "    s.pr=p2;s.ar+=dr*s.rd",
+    "   for i,mid in enumerate(s.ids):",
+    "    pv=s.motor.get_position(mid);time.sleep_ms(6)",
+    "    if pv is not None:",
+    "     pv=float(pv)",
+    "     if s.p[i] is None:s.p[i]=pv",
+    "     d=pv-s.p[i]",
+    "     if abs(d)>180.0:d=s._w(d)",
+    "     s.p[i]=pv;s.a[i]+=d*s.dirs[i]",
     "  except Exception:pass"
   ]},
-  calibrate_imu: { deps: ['ensure_imu', '_upd'], code: [
-    " def calibrate_imu(s):",
-    "  try:imu=s.ensure_imu();imu.calibrate();imu.reset_yaw()",
-    "  except Exception:pass",
-    "  s._upd();s.ho=s.al-s.ar;s.ty=s.iy=s.le=0.0"
+  _lr: { deps: [], code: [
+    " def _lr(s):",
+    "  if s.mec and len(s.a)>=4:return 0.5*(s.a[0]+s.a[2]),0.5*(s.a[1]+s.a[3])",
+    "  return s.a[0],s.a[1]"
   ]},
-  reset_yaw: { deps: ['ensure_imu', '_upd'], code: [
-    " def reset_yaw(s):",
-    "  try:imu=s.ensure_imu();imu.reset_yaw()",
-    "  except Exception:pass",
-    "  s._upd();s.ho=s.al-s.ar;s.ty=s.iy=s.le=0.0"
-  ]},
-  reset_encoders: { deps: ['_upd'], code: [
-    " def reset_encoders(s):s._upd();s.dl0,s.dr0=s.al,s.ar"
+  car_reset: { deps: ['ensure_imu', '_upd', '_lr'], code: [
+    " def car_reset(s,act='both'):",
+    "  a=str(act)",
+    "  if a=='cal_all':",
+    "   try:imu=s.ensure_imu();imu.calibrate();imu.reset_yaw()",
+    "   except Exception:pass",
+    "  elif a in ('heading','both'):",
+    "   try:imu=s.ensure_imu();imu.reset_yaw()",
+    "   except Exception:pass",
+    "  s._upd()",
+    "  if a in ('cal_all','heading','both'):",
+    "   al,ar=s._lr();s.ho=al-ar;s.ty=s.iy=s.le=0.0",
+    "  if a in ('cal_all','encoders','both'):",
+    "   s.a0=[x for x in s.a]"
   ]},
   get_imu_yaw: { deps: ['ensure_imu'], code: [
     " def get_imu_yaw(s):",
     "  try:imu=s.ensure_imu();imu.update();return round(float(imu.yaw())*s.ys,2)",
     "  except Exception:return 0.0"
   ]},
-  get_enc_yaw: { deps: ['_upd'], code: [
+  get_enc_yaw: { deps: ['_upd', '_lr'], code: [
     " def get_enc_yaw(s,refresh=False):",
     "  if refresh:s._upd()",
-    "  dn=2.0*(s.ax/s.wd)*s.tg",
-    "  return round(((s.al-s.ar)-s.ho)/dn,2) if dn>0 else 0.0"
+    "  al,ar=s._lr();dn=2.0*(s.ax/s.wd)*s.tg",
+    "  return round(((al-ar)-s.ho)/dn,2) if dn>0 else 0.0"
   ]},
   get_yaw: { deps: ['get_imu_yaw', 'get_enc_yaw'], code: [
     " def get_yaw(s,refresh=False):",
@@ -84,36 +82,59 @@ const MPY_METHODS = {
     "   ey=s.get_enc_yaw(refresh);return round(0.75*iy+0.25*ey,2)",
     "  return iy"
   ]},
-  get_dist_cm: { deps: ['_upd'], code: [
-    " def get_dist_cm(s,refresh=False):",
+  _dxy: { deps: ['_upd'], code: [
+    " def _dxy(s,refresh=False):",
     "  if refresh:s._upd()",
-    "  dl,dr=s.al-s.dl0,s.ar-s.dr0;return round((0.5*(dl+dr)/360.0)*s.wc,2)"
+    "  ds=[s.a[i]-s.a0[i] for i in range(len(s.a))]",
+    "  if s.mec and len(ds)>=4:",
+    "   dy=(0.25*(ds[0]+ds[1]+ds[2]+ds[3])/360.0)*s.wc",
+    "   dx=(0.25*(ds[0]-ds[1]-ds[2]+ds[3])/360.0)*s.wc",
+    "   return dx,dy",
+    "  return 0.0,(0.5*(ds[0]+ds[1])/360.0)*s.wc"
   ]},
-  get_angle: { deps: ['ensure_imu'], code: [
-    " def get_angle(s,axis):",
+  get_metric: { deps: ['get_yaw', 'get_imu_yaw', 'get_enc_yaw', '_dxy', 'ensure_imu', '_w'], code: [
+    " def get_metric(s,m='yaw'):",
+    "  import math;k=str(m)",
+    "  if k=='yaw':return round(s._w(s.get_yaw(True)),2)",
+    "  if k=='imu_yaw':return round(s._w(s.get_imu_yaw()),2)",
+    "  if k=='enc_yaw':return round(s._w(s.get_enc_yaw(True)),2)",
+    "  if k in ('dist_cm','strafe_cm'):",
+    "   dx,dy=s._dxy(True)",
+    "   if k=='strafe_cm':return round(dx,2)",
+    "   return round(math.hypot(dx,dy),2) if s.mec else round(dy,2)",
     "  imu=s.ensure_imu();imu.update()",
-    "  if axis=='pitch':return round(float(imu.pitch()),2)",
-    "  if axis=='roll':return round(float(imu.roll()),2)",
-    "  return round(float(imu.yaw())*s.ys,2)"
+    "  if k=='pitch':return round(float(imu.pitch()),2)",
+    "  if k=='roll':return round(float(imu.roll()),2)",
+    "  if k=='gx':return round(float(imu.read_gyroscope()[0]),2)",
+    "  if k=='gy':return round(float(imu.read_gyroscope()[1]),2)",
+    "  if k=='gz':return round(float(imu.read_gyroscope()[2]),2)",
+    "  return 0.0"
   ]},
-  get_gyro: { deps: ['ensure_imu'], code: [
-    " def get_gyro(s,idx):imu=s.ensure_imu();imu.update();return round(float(imu.read_gyroscope()[int(idx)]),2)"
-  ]},
-  init_car: { deps: ['_upd', 'calibrate_imu', 'reset_encoders'], code: [
-    " def init_car(s,uart_port='uart0',left_id=1,left_dir=-1,right_id=2,right_dir=1,wheel_cm=6.6,axle_cm=14.2,turn_gain=1.0,yaw_sign=1.0,mode=0):",
+  _init_hw: { deps: ['_upd', 'car_reset'], code: [
+    " def _init_hw(s,uart_port,ids,dirs,wheel_cm,axle_cm,turn_gain,yaw_sign,mode,mec):",
     "  from machine import Pin;from encoderMotor import EncoderMotor;import math,time",
     "  if uart_port=='uart0':Pin(43,Pin.IN,Pin.PULL_UP);Pin(44,Pin.OUT)",
-    "  s.motor=EncoderMotor(uart_port);s.lid,s.rid=int(left_id),int(right_id)",
-    "  s.ld=1 if int(left_dir)>=0 else -1;s.rd=1 if int(right_dir)>=0 else -1",
+    "  s.motor=EncoderMotor(uart_port);s.mec=bool(mec)",
+    "  s.ids=[int(x) for x in ids];s.dirs=[1 if int(x)>=0 else -1 for x in dirs]",
+    "  n=len(s.ids);s.p=[None]*n;s.a=[0.0]*n;s.a0=[0.0]*n",
     "  wd=float(wheel_cm);ax=float(axle_cm)",
     "  if wd>20.0:wd/=10.0",
     "  if ax>40.0:ax/=10.0",
     "  s.wd=max(1.0,wd);s.wc=math.pi*s.wd;s.ax=max(1.0,ax);s.tg=max(0.1,float(turn_gain));s.ys=float(yaw_sign);s.md=int(mode)",
-    "  try:s.motor.set_mode(2);time.sleep_ms(8)",
-    "  except Exception:",
-    "   try:s.motor.set_mode(2,0xFD);time.sleep_ms(8)",
-    "   except Exception:pass",
-    "  s.pl=s.pr=None;s.al=s.ar=0.0;s._upd();s.calibrate_imu();s.reset_encoders()"
+    "  for mid in s.ids:",
+    "   try:s.motor.set_mode(2,mid);time.sleep_ms(6)",
+    "   except Exception:",
+    "    try:s.motor.set_mode(2);time.sleep_ms(6)",
+    "    except Exception:pass",
+    "  s.car_reset('cal_all')"
+  ]},
+  init_car: { deps: ['_init_hw'], code: [
+    " def init_car(s,uart_port='uart0',left_id=1,left_dir=-1,right_id=2,right_dir=1,wheel_cm=6.6,axle_cm=14.2,turn_gain=1.0,yaw_sign=1.0,mode=0):",
+    "  s._init_hw(uart_port,[left_id,right_id],[left_dir,right_dir],wheel_cm,axle_cm,turn_gain,yaw_sign,mode,False)"
+  ]},
+  init_mec: { deps: ['_init_hw'], code: [
+    " def init_mec(s,uart_port='uart0',fl=1,fr=2,rl=3,rr=4,left_dir=-1,right_dir=1,wheel_cm=6.0,axle_cm=16.0,turn_gain=1.0,yaw_sign=1.0,mode=0):",
+    "  s._init_hw(uart_port,[fl,fr,rl,rr],[left_dir,right_dir,left_dir,right_dir],wheel_cm,axle_cm,turn_gain,yaw_sign,mode,True)"
   ]},
   set_pid: { deps: [], code: [
     " def set_pid(s,kp,ki,kd,turn_gain=None):",
@@ -121,92 +142,94 @@ const MPY_METHODS = {
     "  if turn_gain is not None:s.tg=max(0.1,float(turn_gain))",
     "  s.iy=s.le=0.0"
   ]},
-  set_wheels: { deps: [], code: [
-    " def set_wheels(s,l_dps,r_dps):",
+  _set_wheels: { deps: [], code: [
+    " def _set_wheels(s,spds):",
     "  if s.motor is None:return",
-    "  import time;l=max(-480,min(480,int(l_dps)))*s.ld;r=max(-480,min(480,int(r_dps)))*s.rd",
-    "  s.motor.set_speed(s.lid,l,0);time.sleep_ms(5);s.motor.set_speed(s.rid,r,0)"
+    "  import time",
+    "  mx=max([abs(float(v)) for v in spds]+[1.0])",
+    "  sc=480.0/mx if mx>480.0 else 1.0",
+    "  for i,mid in enumerate(s.ids):",
+    "   v=int(float(spds[i])*sc*s.dirs[i])",
+    "   s.motor.set_speed(mid,v,0);time.sleep_ms(5)"
   ]},
   stop_car: { deps: [], code: [
     " def stop_car(s):",
     "  if s.motor is None:return",
-    "  import time;s.motor.set_speed(s.lid,0,0);time.sleep_ms(5);s.motor.set_speed(s.rid,0,0)"
+    "  import time",
+    "  for mid in s.ids:s.motor.set_speed(mid,0,0);time.sleep_ms(5)"
   ]},
-  straight_step: { deps: ['_upd', 'get_yaw', 'set_wheels'], code: [
-    " def straight_step(s,speed_dps=240,target_yaw=0.0):",
+  car_step: { deps: ['_upd', 'get_yaw', '_set_wheels', '_w'], code: [
+    " def car_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
+    "  import math",
     "  if s.md!=0:s._upd()",
-    "  er=float(target_yaw)-s.get_yaw(False);s.iy=max(-150.0,min(150.0,s.iy+er));dr=er-s.le;s.le=er",
+    "  er=s._w(float(target_yaw)-s.get_yaw(False));s.iy=max(-150.0,min(150.0,s.iy+er));dr=er-s.le;s.le=er",
     "  c=s.kp*er+s.ki*s.iy+s.kd*dr;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
-    "  s.set_wheels(float(speed_dps)+c,float(speed_dps)-c)"
+    "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
+    "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
+    "  else:s._set_wheels([vy+c,vy-c])"
   ]},
-  move_straight_cm: { deps: ['reset_encoders', '_rp', '_upd', 'get_dist_cm', 'get_yaw', 'set_wheels', 'stop_car', 'move_straight_time'], code: [
-    " def move_straight_cm(s,target_yaw,dist_cm,speed_dps=240):",
-    "  import time;d,sp=float(dist_cm),abs(float(speed_dps))",
-    "  if d==0 or sp==0:return",
-    "  s.reset_encoders();s.iy=s.le=0.0;sd=sp if d>0 else -sp;ta=abs(d)",
-    "  p1,_=s._rp()",
-    "  if p1 is not None:",
-    "   try:",
-    "    while True:",
-    "     s._upd();rm=ta-abs(s.get_dist_cm(False))",
-    "     if rm<=0.2:break",
-    "     sc=min(1.0,max(0.35,rm/4.0));er=float(target_yaw)-s.get_yaw(False);s.iy=max(-150.0,min(150.0,s.iy+er));dr=er-s.le;s.le=er",
-    "     c=s.kp*er+s.ki*s.iy+s.kd*dr;bs=sd*sc;mc=max(60.0,abs(bs)*0.65);c=max(-mc,min(mc,c))",
-    "     s.set_wheels(bs+c,bs-c);time.sleep_ms(12)",
-    "   finally:s.stop_car();s._upd()",
-    "   return",
-    "  ms=int((ta/((sp/360.0)*s.wc))*1000.0);s.move_straight_time(target_yaw,sd,ms)"
-  ]},
-  move_straight_mm: { deps: ['move_straight_cm'], code: [
-    " def move_straight_mm(s,target_yaw,distance_mm,speed_dps=240):",
-    "  s.move_straight_cm(target_yaw,float(distance_mm)/10.0,speed_dps)"
-  ]},
-  move_straight_sec: { deps: ['move_straight_time'], code: [
-    " def move_straight_sec(s,target_yaw,sec,speed_dps=240):",
-    "  s.move_straight_time(target_yaw,speed_dps,int(float(sec)*1000.0))"
-  ]},
-  move_straight_time: { deps: ['reset_encoders', 'straight_step', 'stop_car', '_upd'], code: [
-    " def move_straight_time(s,target_yaw,speed_dps,duration_ms):",
-    "  import time;s.reset_encoders();s.iy=s.le=0.0;t0=time.ticks_ms()",
+  car_move: { deps: ['car_reset', '_upd', '_dxy', 'car_step', 'stop_car'], code: [
+    " def car_move(s,target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
+    "  import math,time;v=float(val);sp=abs(float(speed_dps));dg=float(dir_deg);u=str(unit)",
+    "  if v==0 or sp==0:return",
+    "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
+    "  s.car_reset('encoders');s.iy=s.le=0.0",
     "  try:",
-    "   while time.ticks_diff(time.ticks_ms(),t0)<int(duration_ms):s.straight_step(speed_dps,target_yaw);time.sleep_ms(15)",
+    "   if u in ('sec','ms'):",
+    "    ms=int(v*1000.0) if u=='sec' else int(v);t0=time.ticks_ms()",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(target_yaw,dg,sp);time.sleep_ms(12)",
+    "   else:",
+    "    dist_cm=v/10.0 if u=='mm' else v",
+    "    s._upd()",
+    "    if s.p[0] is not None:",
+    "     while True:",
+    "      s._upd();dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
+    "      rm=dist_cm-tr",
+    "      if rm<=0.25:break",
+    "      s.car_step(target_yaw,dg,sp*min(1.0,max(0.35,rm/4.0)));time.sleep_ms(12)",
+    "    else:",
+    "     ms=int((dist_cm/((sp/360.0)*s.wc))*1000.0);t0=time.ticks_ms()",
+    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(target_yaw,dg,sp);time.sleep_ms(12)",
     "  finally:s.stop_car();s._upd()"
   ]},
-  turn_to_yaw: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', 'set_wheels'], code: [
-    " def turn_to_yaw(s,target_yaw,max_speed_dps=220,tol=0.45,timeout_ms=5000):",
-    "  import time;s.ty=float(target_yaw);ms=max(55.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms()",
+  car_turn: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', '_set_wheels', '_w'], code: [
+    " def car_turn(s,mode='abs',deg=90,max_speed_dps=220,tol=0.45,timeout_ms=5000):",
+    "  import time;s._upd();m=str(mode);cur=s.get_yaw(False);d=float(deg)",
+    "  if m=='abs':ty=cur+s._w(d-cur)",
+    "  elif m=='right':ty=cur+abs(d)",
+    "  elif m=='left':ty=cur-abs(d)",
+    "  else:ty=cur+d",
+    "  s.ty=ty;ms=max(55.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms()",
     "  if s.motor is not None:",
     "   for _ in range(2):",
-    "    s._upd();er=s.ty-s.get_yaw(False)",
+    "    s._upd();er=ty-s.get_yaw(False)",
     "    if abs(er)<=float(tol):break",
     "    wdeg=int(round(abs(er)*(s.ax/s.wd)*s.tg))",
     "    if wdeg<1:break",
     "    sp=int(max(55.0,min(ms,abs(er)*4.5+35.0)));sgn=1 if er>0 else -1",
     "    try:",
-    "     try:s.motor.set_mode(2);time.sleep_ms(5)",
-    "     except Exception:s.motor.set_mode(2,0xFD);time.sleep_ms(5)",
-    "     s.motor.set_position_speed(s.lid,wdeg*sgn*s.ld,sp);time.sleep_ms(6)",
-    "     s.motor.set_position_speed(s.rid,-wdeg*sgn*s.rd,sp)",
+    "     signs=[1,-1,1,-1] if s.mec else [1,-1]",
+    "     for mid in s.ids:",
+    "      try:s.motor.set_mode(2,mid);time.sleep_ms(4)",
+    "      except Exception:s.motor.set_mode(2);time.sleep_ms(4)",
+    "     for i,mid in enumerate(s.ids):s.motor.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(5)",
     "     wt=int((wdeg/float(sp))*1000.0)+120;w0=time.ticks_ms()",
     "     while time.ticks_diff(time.ticks_ms(),w0)<wt:s._upd();s.get_imu_yaw();time.sleep_ms(12)",
     "    except Exception:break",
     "  ok=0;le=0.0;it=0.0",
     "  try:",
     "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
-    "    s._upd();er=s.ty-s.get_yaw(False);dr=er-le;le=er",
+    "    s._upd();er=ty-s.get_yaw(False);dr=er-le;le=er",
     "    if abs(er)<=float(tol):",
     "     s.stop_car();ok+=1",
     "     if ok>=2:break",
     "    else:",
     "     ok=0;it=max(-30.0,min(30.0,it+er));sp=max(42.0,min(ms,abs(4.8*er+0.35*it+1.2*dr)))",
-    "     if er>0:s.set_wheels(sp,-sp)",
-    "     else:s.set_wheels(-sp,sp)",
+    "     sgn=1.0 if er>0 else -1.0",
+    "     if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
+    "     else:s._set_wheels([sp*sgn,-sp*sgn])",
     "    time.sleep_ms(12)",
     "  finally:s.stop_car();s._upd()"
-  ]},
-  turn_by_deg: { deps: ['_upd', 'get_yaw', 'turn_to_yaw'], code: [
-    " def turn_by_deg(s,delta_deg,max_speed_dps=220):",
-    "  s._upd();s.turn_to_yaw(s.get_yaw(False)+float(delta_deg),max_speed_dps)"
   ]},
   _ep: { deps: [], code: [
     " def _ep(s,addr=0x40):",
@@ -231,19 +254,19 @@ const MPY_METHODS = {
     "  bus=s._ep(addr);b=0x06+4*int(ch)",
     "  for k,v in ((b,on&0xFF),(b+1,on>>8),(b+2,off&0xFF),(b+3,off>>8)):bus.writeto(addr,bytearray([k,v]))"
   ]},
-  pca_servo180: { deps: ['pca_set_pwm'], code: [
-    " def pca_servo180(s,ch,deg):",
-    "  d=max(0.0,min(180.0,float(deg)));tk=int((500.0+(2000.0*d/180.0))*4096.0/20000.0)",
-    "  try:s.pca_set_pwm(ch,0,tk)",
-    "  except OSError:s.pca=None;s.pca_set_pwm(ch,0,tk)"
-  ]},
-  pca_release: { deps: ['pca_set_pwm'], code: [
-    " def pca_release(s,ch):",
-    "  try:s.pca_set_pwm(ch,0,0)",
-    "  except OSError:s.pca=None"
+  pca_act: { deps: ['pca_set_pwm'], code: [
+    " def pca_act(s,act='set',ch=0,deg=90):",
+    "  if str(act)=='release':",
+    "   try:s.pca_set_pwm(ch,0,0)",
+    "   except OSError:s.pca=None",
+    "  else:",
+    "   d=max(0.0,min(180.0,float(deg)));tk=int((500.0+(2000.0*d/180.0))*4096.0/20000.0)",
+    "   try:s.pca_set_pwm(ch,0,tk)",
+    "   except OSError:s.pca=None;s.pca_set_pwm(ch,0,tk)"
   ]}
 };
 const MPY_ORDER = Object.keys(MPY_METHODS);
+
 function buildMpyHelper(usedSet) {
   const active = new Set();
   const add = (k) => {
@@ -314,9 +337,7 @@ class FutureLiteImuCarExtension {
         const pe = rt.peripheralExtensions || {};
         Object.keys(pe).forEach((k) => {
           const ext = pe[k];
-          if (ext && ext.gen) {
-            this._registerOnGenerator(ext.gen);
-          }
+          if (ext && ext.gen) this._registerOnGenerator(ext.gen);
         });
       }
       this._restoreBlockColors();
@@ -329,20 +350,46 @@ class FutureLiteImuCarExtension {
     this._hookTimer = setInterval(tryHookAll, 600);
   }
 
-  _getArg(gen, block, name, defVal) {
-    if (block && block.getField && block.getField(name)) {
-      return block.getFieldValue(name);
+  _pyQuote(v) {
+    return JSON.stringify(String(v === undefined || v === null ? '' : v));
+  }
+
+  _getNumArg(gen, block, name, defVal) {
+    if (block && block.getField && block.getField(name)) return String(block.getFieldValue(name));
+    if (block && block.getInputTargetBlock) {
+      const tb = block.getInputTargetBlock(name);
+      if (tb && tb.type && tb.type.includes('_menu_')) {
+        try {
+          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
+          if (mv !== undefined && mv !== null) return String(mv);
+        } catch (e) {}
+      }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
       if (v !== undefined && v !== null && v !== '') return v;
     }
-    return defVal;
+    return String(defVal);
   }
 
-  _cleanStr(val, defVal) {
-    if (val === undefined || val === null || val === '') return defVal;
-    return String(val).replace(/^['"]|['"]$/g, '');
+  _getStrArg(gen, block, name, defVal) {
+    if (block && block.getField && block.getField(name)) return this._pyQuote(block.getFieldValue(name));
+    if (block && block.getInputTargetBlock) {
+      const tb = block.getInputTargetBlock(name);
+      if (!tb) return this._pyQuote(defVal);
+      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') return this._pyQuote(tb.getFieldValue('TEXT'));
+      if (tb.type && tb.type.includes('_menu_')) {
+        try {
+          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
+          if (mv !== undefined && mv !== null) return this._pyQuote(mv);
+        } catch (e) {}
+      }
+    }
+    if (gen && gen.valueToCode && block) {
+      const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+    return this._pyQuote(defVal);
   }
 
   _ensureGenDefs(gen, usedMethods) {
@@ -352,21 +399,17 @@ class FutureLiteImuCarExtension {
       used = new Set();
       this._usedByDefs.set(gen.definitions_, used);
     }
-    if (Array.isArray(usedMethods)) {
-      for (const m of usedMethods) used.add(m);
-    } else if (typeof usedMethods === 'string') {
-      used.add(usedMethods);
-    }
-    gen.definitions_['import_time'] = 'import time';
+    (usedMethods || []).forEach((m) => used.add(m));
     gen.definitions_['import_math'] = 'import math';
-    gen.definitions_['kb_lite_car_helper'] = buildMpyHelper(used);
+    gen.definitions_['import_time'] = 'import time';
+    gen.definitions_['kb_lite_imu_car_helper'] = buildMpyHelper(used);
   }
 
   _registerOnGenerator(gen) {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'ANGLE_AXIS', 'GYRO_AXIS', 'PCA_CH'];
+    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'RESET_ACT', 'MOVE_DIR', 'MOVE_UNIT', 'TURN_MODE', 'METRIC', 'PCA_ACT', 'PCA_CH'];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
         gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
@@ -391,91 +434,18 @@ class FutureLiteImuCarExtension {
       });
     };
 
-    regCmd('imuInitCalibrate', ['calibrate_imu'], () => `_kb_lite_car.calibrate_imu()`);
-    regCmd('imuResetYaw', ['reset_yaw'], () => `_kb_lite_car.reset_yaw()`);
-    regCmd('carResetEncoders', ['reset_encoders'], () => `_kb_lite_car.reset_encoders()`);
-    regRep('imuGetYaw', ['get_yaw'], () => `_kb_lite_car.get_yaw(True)`);
-    regRep('carGetEncYaw', ['get_enc_yaw'], () => `_kb_lite_car.get_enc_yaw(True)`);
-    regRep('carGetDistCm', ['get_dist_cm'], () => `_kb_lite_car.get_dist_cm(True)`);
-    regRep('imuGetAngle', ['get_angle'], (g, b) => {
-      const axis = this._cleanStr(this._getArg(g, b, 'AXIS', 'yaw'), 'yaw');
-      return `_kb_lite_car.get_angle('${axis}')`;
-    });
-    regRep('imuGetGyro', ['get_gyro'], (g, b) => {
-      const axis = this._cleanStr(this._getArg(g, b, 'AXIS', '2'), '2');
-      return `_kb_lite_car.get_gyro(${axis})`;
-    });
+    regCmd('carInit', ['init_car'], (g, b) => `_kb_lite_car.init_car(${this._getStrArg(g, b, 'UART', 'uart0')}, ${this._getNumArg(g, b, 'LEFT_ID', 1)}, ${this._getNumArg(g, b, 'LEFT_DIR', -1)}, ${this._getNumArg(g, b, 'RIGHT_ID', 2)}, ${this._getNumArg(g, b, 'RIGHT_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.6)}, ${this._getNumArg(g, b, 'AXLE_CM', 14.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)}, ${this._getNumArg(g, b, 'YAW_SIGN', 1)}, ${this._getNumArg(g, b, 'MODE', 0)})`);
+    regCmd('mecInit', ['init_mec'], (g, b) => `_kb_lite_car.init_mec(${this._getStrArg(g, b, 'UART', 'uart0')}, ${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'LEFT_DIR', -1)}, ${this._getNumArg(g, b, 'RIGHT_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)}, ${this._getNumArg(g, b, 'YAW_SIGN', 1)}, ${this._getNumArg(g, b, 'MODE', 0)})`);
+    regCmd('carReset', ['car_reset'], (g, b) => `_kb_lite_car.car_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
+    regCmd('carSetPid', ['set_pid'], (g, b) => `_kb_lite_car.set_pid(${this._getNumArg(g, b, 'KP', 8.0)}, ${this._getNumArg(g, b, 'KI', 0.05)}, ${this._getNumArg(g, b, 'KD', 1.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
 
-    regCmd('carInit', ['init_car'], (g, b) => {
-      const uart = this._cleanStr(this._getArg(g, b, 'UART', 'uart0'), 'uart0');
-      const lid = this._getArg(g, b, 'LEFT_ID', '1');
-      const ldir = this._getArg(g, b, 'LEFT_DIR', '-1');
-      const rid = this._getArg(g, b, 'RIGHT_ID', '2');
-      const rdir = this._getArg(g, b, 'RIGHT_DIR', '1');
-      const wd = this._getArg(g, b, 'WHEEL_CM', this._getArg(g, b, 'WHEEL_D', '6.6'));
-      const ax = this._getArg(g, b, 'AXLE_CM', '14.2');
-      const tg = this._getArg(g, b, 'TURN_GAIN', '1.0');
-      const ys = this._getArg(g, b, 'YAW_SIGN', '1');
-      const md = this._getArg(g, b, 'MODE', '0');
-      return `_kb_lite_car.init_car('${uart}', ${lid}, ${ldir}, ${rid}, ${rdir}, ${wd}, ${ax}, ${tg}, ${ys}, ${md})`;
-    });
-    regCmd('carSetPid', ['set_pid'], (g, b) => {
-      const kp = this._getArg(g, b, 'KP', '8.0');
-      const ki = this._getArg(g, b, 'KI', '0.05');
-      const kd = this._getArg(g, b, 'KD', '1.2');
-      const tg = this._getArg(g, b, 'TURN_GAIN', '1.0');
-      return `_kb_lite_car.set_pid(${kp}, ${ki}, ${kd}, ${tg})`;
-    });
-    regCmd('carMoveStraightCm', ['move_straight_cm'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const cm = this._getArg(g, b, 'CM', '20');
-      const spd = this._getArg(g, b, 'SPEED', '240');
-      return `_kb_lite_car.move_straight_cm(${yaw}, ${cm}, ${spd})`;
-    });
-    regCmd('carMoveStraightSec', ['move_straight_sec'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const sec = this._getArg(g, b, 'SEC', '2');
-      const spd = this._getArg(g, b, 'SPEED', '240');
-      return `_kb_lite_car.move_straight_sec(${yaw}, ${sec}, ${spd})`;
-    });
-    regCmd('carMoveStraightMm', ['move_straight_mm'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const dist = this._getArg(g, b, 'DIST', '300');
-      const spd = this._getArg(g, b, 'SPEED', '240');
-      return `_kb_lite_car.move_straight_mm(${yaw}, ${dist}, ${spd})`;
-    });
-    regCmd('carMoveStraightTime', ['move_straight_time'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const ms = this._getArg(g, b, 'MS', '2000');
-      const spd = this._getArg(g, b, 'SPEED', '240');
-      return `_kb_lite_car.move_straight_time(${yaw}, ${spd}, ${ms})`;
-    });
-    regCmd('carStraightStep', ['straight_step'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const spd = this._getArg(g, b, 'SPEED', '240');
-      return `_kb_lite_car.straight_step(${spd}, ${yaw})`;
-    });
-    regCmd('carTurnToYaw', ['turn_to_yaw'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '90');
-      const spd = this._getArg(g, b, 'SPEED', '220');
-      return `_kb_lite_car.turn_to_yaw(${yaw}, ${spd})`;
-    });
-    regCmd('carTurnByDeg', ['turn_by_deg'], (g, b) => {
-      const deg = this._getArg(g, b, 'DEG', '90');
-      const spd = this._getArg(g, b, 'SPEED', '220');
-      return `_kb_lite_car.turn_by_deg(${deg}, ${spd})`;
-    });
+    regCmd('carMove', ['car_move'], (g, b) => `_kb_lite_car.car_move(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'SPEED', 240)})`);
+    regCmd('carStep', ['car_step'], (g, b) => `_kb_lite_car.car_step(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'SPEED', 240)})`);
+    regCmd('carTurn', ['car_turn'], (g, b) => `_kb_lite_car.car_turn(${this._getStrArg(g, b, 'MODE', 'abs')}, ${this._getNumArg(g, b, 'DEG', 90)}, ${this._getNumArg(g, b, 'SPEED', 220)})`);
     regCmd('carStop', ['stop_car'], () => `_kb_lite_car.stop_car()`);
 
-    regCmd('pcaServo180', ['pca_servo180'], (g, b) => {
-      const ch = this._getArg(g, b, 'CH', '0');
-      const deg = this._getArg(g, b, 'DEG', '90');
-      return `_kb_lite_car.pca_servo180(${ch}, ${deg})`;
-    });
-    regCmd('pcaServoRelease', ['pca_release'], (g, b) => {
-      const ch = this._getArg(g, b, 'CH', '0');
-      return `_kb_lite_car.pca_release(${ch})`;
-    });
+    regRep('carGetMetric', ['get_metric'], (g, b) => `_kb_lite_car.get_metric(${this._getStrArg(g, b, 'METRIC', 'yaw')})`);
+    regCmd('pcaServo', ['pca_act'], (g, b) => `_kb_lite_car.pca_act(${this._getStrArg(g, b, 'ACTION', 'set')}, ${this._getNumArg(g, b, 'CH', 0)}, ${this._getNumArg(g, b, 'DEG', 90)})`);
   }
 
   _getConnectedBoard() {
@@ -512,36 +482,34 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', '_kb_lite_car' in globals())\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==20)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
-            await board.repl.exec_raw(MPY_HELPER_DEF + "\r\n");
+            await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
           } else {
-            await board.repl.execLine(MPY_HELPER_DEF + "\r\n", 5000);
+            await board.repl.execLine(MPY_HELPER_DEF + '\r\n', 5000);
           }
         }
         if (isReporter) {
           const out = await board.repl.execLine(`print('$tmp=', ${pyLine})\r\n`, timeout);
-          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           if (typeof out === 'string' && out.includes('$tmp=')) {
-            return Number(out.split('$tmp=')[1].trim()) || 0;
+            return Number(out.split('$tmp=')[1].split(/[\r\n]/)[0].trim()) || 0;
           }
+          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           return out;
-        } else {
-          await board.repl.execLine(`${pyLine}\r\n`, timeout);
         }
+        await board.repl.execLine(`${pyLine}\r\n`, timeout);
         return;
       }
       if (typeof board.micropyExecLine === 'function') {
         if (!this.helpersReady && typeof board.micropyExec === 'function') {
-          await board.micropyExec(MPY_HELPER_DEF + "\r\n");
+          await board.micropyExec(MPY_HELPER_DEF + '\r\n');
           this.helpersReady = true;
         }
         if (isReporter) {
           return await board.micropyExecLine(`print('$tmp=', ${pyLine})`, true, timeout);
-        } else {
-          await board.micropyExecLine(pyLine, false, timeout);
         }
+        await board.micropyExecLine(pyLine, false, timeout);
       }
     } catch (e) {
       console.warn('[futureLiteImuCar REPL]', e);
@@ -559,75 +527,11 @@ class FutureLiteImuCarExtension {
       menuIconURI,
       blockIconURI: menuIconURI,
       blocks: [
-        {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '1. 未來板Lite AI 板載 6軸IMU 與航向基準 (SC7I22)'
-        },
-        {
-          opcode: 'imuInitCalibrate',
-          blockType: 'command',
-          text: '初始化並靜置校準板載 6軸IMU (航向角歸零)'
-        },
-        {
-          opcode: 'imuResetYaw',
-          blockType: 'command',
-          text: '將目前車頭方向設為 0° (重置航向角基準)'
-        },
-        {
-          opcode: 'carResetEncoders',
-          blockType: 'command',
-          text: '重置行駛距離里程起點為 0 cm'
-        },
-        {
-          opcode: 'imuGetYaw',
-          blockType: 'reporter',
-          text: '目前主航向角 Yaw (°)'
-        },
-        {
-          opcode: 'carGetEncYaw',
-          blockType: 'reporter',
-          text: '雙輪編碼器差速推算航向角 (°)'
-        },
-        {
-          opcode: 'carGetDistCm',
-          blockType: 'reporter',
-          text: '目前已行駛距離 (cm)'
-        },
-        {
-          opcode: 'imuGetAngle',
-          blockType: 'reporter',
-          text: '讀取 IMU 姿態角 [AXIS] (°)',
-          arguments: {
-            AXIS: {
-              type: 'string',
-              menu: 'ANGLE_AXIS',
-              defaultValue: 'yaw'
-            }
-          }
-        },
-        {
-          opcode: 'imuGetGyro',
-          blockType: 'reporter',
-          text: '讀取陀螺儀角速度 [AXIS] (度/秒)',
-          arguments: {
-            AXIS: {
-              type: 'string',
-              menu: 'GYRO_AXIS',
-              defaultValue: '2'
-            }
-          },
-          sepafter: 36
-        },
-        {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '2. 航向鎖定 + 編碼馬達小車控制'
-        },
+        { func: 'noop', blockType: 'divlabel', text: '1. 底盤與 6軸IMU 初始化 (雙輪差速 / 四輪麥輪，電機 ID 1~8)' },
         {
           opcode: 'carInit',
           blockType: 'command',
-          text: '初始化 航向小車 串口[UART] 左輪ID[LEFT_ID]方向[LEFT_DIR] 右輪ID[RIGHT_ID]方向[RIGHT_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 航向極性[YAW_SIGN] 感應模式[MODE]',
+          text: '初始化 雙輪差速車 串口[UART] 左輪[LEFT_ID]([LEFT_DIR]) 右輪[RIGHT_ID]([RIGHT_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 極性[YAW_SIGN] 模式[MODE]',
           arguments: {
             UART: { type: 'string', menu: 'UART_PORT', defaultValue: 'uart0' },
             LEFT_ID: { type: 'string', menu: 'MOTOR_ID', defaultValue: '1' },
@@ -642,6 +546,33 @@ class FutureLiteImuCarExtension {
           }
         },
         {
+          opcode: 'mecInit',
+          blockType: 'command',
+          text: '初始化 四輪麥輪車 串口[UART] 左前[FL] 右前[FR] 左後[RL] 右後[RR] 左側[LEFT_DIR] 右側[RIGHT_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 極性[YAW_SIGN] 模式[MODE]',
+          arguments: {
+            UART: { type: 'string', menu: 'UART_PORT', defaultValue: 'uart0' },
+            FL: { type: 'string', menu: 'MOTOR_ID', defaultValue: '1' },
+            FR: { type: 'string', menu: 'MOTOR_ID', defaultValue: '2' },
+            RL: { type: 'string', menu: 'MOTOR_ID', defaultValue: '3' },
+            RR: { type: 'string', menu: 'MOTOR_ID', defaultValue: '4' },
+            LEFT_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
+            RIGHT_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
+            WHEEL_CM: { type: 'number', defaultValue: 6.0 },
+            AXLE_CM: { type: 'number', defaultValue: 16.0 },
+            TURN_GAIN: { type: 'number', defaultValue: 1.0 },
+            YAW_SIGN: { type: 'string', menu: 'YAW_SIGN_MENU', defaultValue: '1' },
+            MODE: { type: 'string', menu: 'LITE_HEADING_MODE', defaultValue: '0' }
+          }
+        },
+        {
+          opcode: 'carReset',
+          blockType: 'command',
+          text: '校準與重置 [ACTION]',
+          arguments: {
+            ACTION: { type: 'string', menu: 'RESET_ACT', defaultValue: 'both' }
+          }
+        },
+        {
           opcode: 'carSetPid',
           blockType: 'command',
           text: '設定控制參數 航向Kp[KP] Ki[KI] Kd[KD] 轉向係數[TURN_GAIN]',
@@ -650,71 +581,38 @@ class FutureLiteImuCarExtension {
             KI: { type: 'number', defaultValue: 0.05 },
             KD: { type: 'number', defaultValue: 1.2 },
             TURN_GAIN: { type: 'number', defaultValue: 1.0 }
-          }
+          },
+          sepafter: 36
         },
+        { func: 'noop', blockType: 'divlabel', text: '2. 航向鎖定移動、麥輪全向平移與精準轉向' },
         {
-          opcode: 'carMoveStraightCm',
+          opcode: 'carMove',
           blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 距離 [CM] cm 速度 [SPEED] 度/秒(deg/s)',
+          text: '鎖定航向[YAW]° [DIR] [VAL][UNIT] 速度[SPEED]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
-            CM: { type: 'number', defaultValue: 20 },
+            DIR: { type: 'string', menu: 'MOVE_DIR', defaultValue: '0' },
+            VAL: { type: 'number', defaultValue: 20 },
+            UNIT: { type: 'string', menu: 'MOVE_UNIT', defaultValue: 'cm' },
             SPEED: { type: 'number', defaultValue: 240 }
           }
         },
         {
-          opcode: 'carMoveStraightSec',
+          opcode: 'carStep',
           blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 時間 [SEC] 秒 速度 [SPEED] 度/秒(deg/s)',
+          text: '持續鎖定航向[YAW]° [DIR] (放入重複迴圈) 速度[SPEED]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
-            SEC: { type: 'number', defaultValue: 2 },
+            DIR: { type: 'string', menu: 'MOVE_DIR', defaultValue: '0' },
             SPEED: { type: 'number', defaultValue: 240 }
           }
         },
         {
-          opcode: 'carMoveStraightMm',
+          opcode: 'carTurn',
           blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 距離 [DIST] mm 速度 [SPEED] 度/秒',
+          text: '精準原地轉向 [MODE] [DEG]° 最大速度[SPEED]度/秒',
           arguments: {
-            YAW: { type: 'number', defaultValue: 0 },
-            DIST: { type: 'number', defaultValue: 200 },
-            SPEED: { type: 'number', defaultValue: 240 }
-          }
-        },
-        {
-          opcode: 'carMoveStraightTime',
-          blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 時間 [MS] 毫秒 速度 [SPEED] 度/秒',
-          arguments: {
-            YAW: { type: 'number', defaultValue: 0 },
-            MS: { type: 'number', defaultValue: 2000 },
-            SPEED: { type: 'number', defaultValue: 240 }
-          }
-        },
-        {
-          opcode: 'carStraightStep',
-          blockType: 'command',
-          text: '持續鎖定航向 [YAW]° 直線前進 (放入重複迴圈) 速度 [SPEED] 度/秒',
-          arguments: {
-            YAW: { type: 'number', defaultValue: 0 },
-            SPEED: { type: 'number', defaultValue: 240 }
-          }
-        },
-        {
-          opcode: 'carTurnToYaw',
-          blockType: 'command',
-          text: '精準原地轉向至 絕對航向 [YAW]° 最大速度 [SPEED] 度/秒',
-          arguments: {
-            YAW: { type: 'number', defaultValue: 90 },
-            SPEED: { type: 'number', defaultValue: 220 }
-          }
-        },
-        {
-          opcode: 'carTurnByDeg',
-          blockType: 'command',
-          text: '精準原地旋轉 相對角度 [DEG]° 最大速度 [SPEED] 度/秒',
-          arguments: {
+            MODE: { type: 'string', menu: 'TURN_MODE', defaultValue: 'abs' },
             DEG: { type: 'number', defaultValue: 90 },
             SPEED: { type: 'number', defaultValue: 220 }
           }
@@ -722,29 +620,26 @@ class FutureLiteImuCarExtension {
         {
           opcode: 'carStop',
           blockType: 'command',
-          text: '停止小車編碼馬達',
+          text: '停止全部編碼馬達',
           sepafter: 36
         },
+        { func: 'noop', blockType: 'divlabel', text: '3. IMU / 里程回授 與 PCA9685 16路舵機' },
         {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '3. PCA9685 16路舵機控制器 (I2C 0x40)'
-        },
-        {
-          opcode: 'pcaServo180',
-          blockType: 'command',
-          text: 'PCA9685 16路舵機 通道 [CH] 轉至角度 [DEG]° (0~180°)',
+          opcode: 'carGetMetric',
+          blockType: 'reporter',
+          text: '取得小車數值 [METRIC]',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
-            DEG: { type: 'number', defaultValue: 90 }
+            METRIC: { type: 'string', menu: 'METRIC', defaultValue: 'yaw' }
           }
         },
         {
-          opcode: 'pcaServoRelease',
+          opcode: 'pcaServo',
           blockType: 'command',
-          text: 'PCA9685 16路舵機 釋放通道 [CH] 扭力',
+          text: 'PCA9685 舵機 [ACTION] 通道[CH] 角度[DEG]°',
           arguments: {
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' }
+            ACTION: { type: 'string', menu: 'PCA_ACT', defaultValue: 'set' },
+            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
+            DEG: { type: 'number', defaultValue: 90 }
           }
         }
       ],
@@ -752,15 +647,15 @@ class FutureLiteImuCarExtension {
         UART_PORT: {
           acceptReporters: true,
           items: [
-            { text: 'UART0 (自動修復腳位衝突)', value: 'uart0' },
-            { text: 'UART1', value: 'uart1' }
+            { text: 'uart0 (GPIO44/43)', value: 'uart0' },
+            { text: 'uart1', value: 'uart1' }
           ]
         },
         MOTOR_ID: {
           acceptReporters: true,
           items: [
-            { text: 'ID 1 (編碼馬達1)', value: '1' },
-            { text: 'ID 2 (編碼馬達2)', value: '2' },
+            { text: 'ID 1', value: '1' },
+            { text: 'ID 2', value: '2' },
             { text: 'ID 3', value: '3' },
             { text: 'ID 4', value: '4' },
             { text: 'ID 5', value: '5' },
@@ -786,98 +681,125 @@ class FutureLiteImuCarExtension {
         LITE_HEADING_MODE: {
           acceptReporters: true,
           items: [
-            { text: '板載6軸IMU陀螺儀 + 編碼馬達硬體位置精準轉向 (預設推薦)', value: '0' },
-            { text: '零飄移雙輪編碼器差速航向 (與方糖盒相同)', value: '1' },
-            { text: '6軸IMU陀螺儀 + 雙輪編碼器雙重融合航向', value: '2' }
+            { text: '板載 6軸IMU 陀螺儀 (推薦)', value: '0' },
+            { text: '編碼器差速航向', value: '1' },
+            { text: 'IMU+編碼器融合', value: '2' }
           ]
         },
-        ANGLE_AXIS: {
+        RESET_ACT: {
           acceptReporters: true,
           items: [
-            { text: '航向角 (Yaw)', value: 'yaw' },
-            { text: '俯仰角 (Pitch)', value: 'pitch' },
-            { text: '翻滾角 (Roll)', value: 'roll' }
+            { text: '同時重置航向角(0°)與距離(0cm)', value: 'both' },
+            { text: '靜置校準 6軸IMU 並歸零', value: 'cal_all' },
+            { text: '僅重置航向角基準為 0°', value: 'heading' },
+            { text: '僅重置行駛距離為 0 cm', value: 'encoders' }
           ]
         },
-        GYRO_AXIS: {
+        MOVE_DIR: {
           acceptReporters: true,
           items: [
-            { text: 'Z軸 (水平偏航角速度)', value: '2' },
-            { text: 'X軸 (俯仰角速度)', value: '0' },
-            { text: 'Y軸 (翻滾角速度)', value: '1' }
+            { text: '前進 (0°)', value: '0' },
+            { text: '後退 (180°)', value: '180' },
+            { text: '右平移 (麥輪 90°)', value: '90' },
+            { text: '左平移 (麥輪 -90°)', value: '-90' },
+            { text: '右前斜移 (麥輪 45°)', value: '45' },
+            { text: '左前斜移 (麥輪 -45°)', value: '-45' },
+            { text: '右後斜移 (麥輪 135°)', value: '135' },
+            { text: '左後斜移 (麥輪 -135°)', value: '-135' }
+          ]
+        },
+        MOVE_UNIT: {
+          acceptReporters: true,
+          items: [
+            { text: 'cm (距離)', value: 'cm' },
+            { text: 'mm (距離)', value: 'mm' },
+            { text: '秒 (時間)', value: 'sec' },
+            { text: 'ms (毫秒)', value: 'ms' }
+          ]
+        },
+        TURN_MODE: {
+          acceptReporters: true,
+          items: [
+            { text: '右轉 (順時針)', value: 'right' },
+            { text: '左轉 (逆時針)', value: 'left' },
+            { text: '至絕對航向角 (最短路徑)', value: 'abs' },
+            { text: '相對旋轉 (+右 / -左)', value: 'rel' }
+          ]
+        },
+        METRIC: {
+          acceptReporters: true,
+          items: [
+            { text: '主航向角 Yaw (°)', value: 'yaw' },
+            { text: 'IMU 航向角 (°)', value: 'imu_yaw' },
+            { text: '編碼器差速航向角 (°)', value: 'enc_yaw' },
+            { text: '已行駛距離 (cm)', value: 'dist_cm' },
+            { text: '麥輪橫向平移距離 X (cm)', value: 'strafe_cm' },
+            { text: 'IMU 俯仰角 Pitch (°)', value: 'pitch' },
+            { text: 'IMU 橫滾角 Roll (°)', value: 'roll' },
+            { text: '陀螺儀 X 角速度 (°/s)', value: 'gx' },
+            { text: '陀螺儀 Y 角速度 (°/s)', value: 'gy' },
+            { text: '陀螺儀 Z 角速度 (°/s)', value: 'gz' }
+          ]
+        },
+        PCA_ACT: {
+          acceptReporters: true,
+          items: [
+            { text: '轉至角度 (0~180°)', value: 'set' },
+            { text: '釋放扭力', value: 'release' }
           ]
         },
         PCA_CH: {
           acceptReporters: true,
-          items: Array.from({ length: 16 }, (_, i) => ({
-            text: `servo${i} (通道 ${i})`,
-            value: String(i)
-          }))
+          items: Array.from({ length: 16 }, (_, i) => ({ text: `S${i} (CH${i})`, value: String(i) }))
         }
       }
     };
   }
 
-  imuInitCalibrate() { return this._execRepl('_kb_lite_car.calibrate_imu()'); }
-  imuResetYaw() { return this._execRepl('_kb_lite_car.reset_yaw()'); }
-  carResetEncoders() { return this._execRepl('_kb_lite_car.reset_encoders()'); }
-  imuGetYaw() { return this._execRepl('_kb_lite_car.get_yaw(True)', true); }
-  carGetEncYaw() { return this._execRepl('_kb_lite_car.get_enc_yaw(True)', true); }
-  carGetDistCm() { return this._execRepl('_kb_lite_car.get_dist_cm(True)', true); }
-  imuGetAngle(args) { return this._execRepl(`_kb_lite_car.get_angle('${(args && args.AXIS) || 'yaw'}')`, true); }
-  imuGetGyro(args) { return this._execRepl(`_kb_lite_car.get_gyro(${Number((args && args.AXIS) || 2)})`, true); }
-
   carInit(args) {
-    const wd = Number((args && (args.WHEEL_CM ?? args.WHEEL_D)) || 6.6);
-    const ax = Number((args && args.AXLE_CM) || 14.2);
-    const tg = Number((args && args.TURN_GAIN) || 1.0);
-    const ys = Number((args && args.YAW_SIGN) || 1);
-    const md = Number((args && args.MODE) ?? 0);
     return this._execRepl(
-      `_kb_lite_car.init_car('${(args && args.UART) || 'uart0'}', ${Number((args && args.LEFT_ID) || 1)}, ${Number((args && args.LEFT_DIR) || -1)}, ${Number((args && args.RIGHT_ID) || 2)}, ${Number((args && args.RIGHT_DIR) || 1)}, ${wd}, ${ax}, ${tg}, ${ys}, ${md})`,
-      false,
-      6000
+      `_kb_lite_car.init_car(${this._pyQuote((args && args.UART) || 'uart0')}, ${Number((args && args.LEFT_ID) || 1)}, ${Number((args && args.LEFT_DIR) || -1)}, ${Number((args && args.RIGHT_ID) || 2)}, ${Number((args && args.RIGHT_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.6)}, ${Number((args && args.AXLE_CM) || 14.2)}, ${Number((args && args.TURN_GAIN) || 1.0)}, ${Number((args && args.YAW_SIGN) || 1)}, ${Number((args && args.MODE) ?? 0)})`,
+      false, 4500
     );
   }
+  mecInit(args) {
+    return this._execRepl(
+      `_kb_lite_car.init_mec(${this._pyQuote((args && args.UART) || 'uart0')}, ${Number((args && args.FL) || 1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.LEFT_DIR) || -1)}, ${Number((args && args.RIGHT_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.TURN_GAIN) || 1.0)}, ${Number((args && args.YAW_SIGN) || 1)}, ${Number((args && args.MODE) ?? 0)})`,
+      false, 5000
+    );
+  }
+  carReset(args) { return this._execRepl(`_kb_lite_car.car_reset(${this._pyQuote((args && args.ACTION) || 'both')})`, false, 4500); }
   carSetPid(args) {
-    return this._execRepl(`_kb_lite_car.set_pid(${Number((args && args.KP) || 8)}, ${Number((args && args.KI) || 0.05)}, ${Number((args && args.KD) || 1.2)}, ${Number((args && args.TURN_GAIN) || 1.0)})`);
+    return this._execRepl(
+      `_kb_lite_car.set_pid(${Number((args && args.KP) || 8.0)}, ${Number((args && args.KI) || 0.05)}, ${Number((args && args.KD) || 1.2)}, ${Number((args && args.TURN_GAIN) || 1.0)})`
+    );
   }
-  carMoveStraightCm(args) {
-    const cm = Number((args && args.CM) || 20);
-    const spd = Math.max(20, Math.abs(Number((args && args.SPEED) || 240)));
-    const estMs = Math.ceil((Math.abs(cm) / ((spd / 360) * 20.7)) * 1000) + 3500;
-    return this._execRepl(`_kb_lite_car.move_straight_cm(${Number((args && args.YAW) || 0)}, ${cm}, ${spd})`, false, estMs);
+  carMove(args) {
+    const val = Number((args && args.VAL) || 20);
+    const unit = String((args && args.UNIT) || 'cm');
+    const dps = Math.max(20, Math.abs(Number((args && args.SPEED) || 240)));
+    let estMs = 6000;
+    if (unit === 'sec') estMs = Math.ceil(Math.abs(val) * 1000) + 3000;
+    else if (unit === 'ms') estMs = Math.ceil(Math.abs(val)) + 3000;
+    else estMs = Math.ceil((Math.abs(unit === 'mm' ? val / 10 : val) / ((dps / 360) * 18.8)) * 1000) + 3500;
+    return this._execRepl(
+      `_kb_lite_car.car_move(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
+      false, estMs
+    );
   }
-  carMoveStraightSec(args) {
-    const sec = Number((args && args.SEC) || 2);
-    return this._execRepl(`_kb_lite_car.move_straight_sec(${Number((args && args.YAW) || 0)}, ${sec}, ${Number((args && args.SPEED) || 240)})`, false, Math.ceil(sec * 1000) + 3000);
+  carStep(args) {
+    return this._execRepl(`_kb_lite_car.car_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${Number((args && args.SPEED) || 240)})`);
   }
-  carMoveStraightMm(args) {
-    const dist = Number((args && args.DIST) || 200);
-    const spd = Math.max(10, Math.abs(Number((args && args.SPEED) || 240)));
-    const estMs = Math.ceil((Math.abs(dist) / ((spd / 360) * 207)) * 1000) + 3000;
-    return this._execRepl(`_kb_lite_car.move_straight_mm(${Number((args && args.YAW) || 0)}, ${dist}, ${spd})`, false, estMs);
-  }
-  carMoveStraightTime(args) {
-    const ms = Number((args && args.MS) || 2000);
-    return this._execRepl(`_kb_lite_car.move_straight_time(${Number((args && args.YAW) || 0)}, ${Number((args && args.SPEED) || 240)}, ${ms})`, false, ms + 3000);
-  }
-  carStraightStep(args) {
-    return this._execRepl(`_kb_lite_car.straight_step(${Number((args && args.SPEED) || 240)}, ${Number((args && args.YAW) || 0)})`);
-  }
-  carTurnToYaw(args) {
-    return this._execRepl(`_kb_lite_car.turn_to_yaw(${Number((args && args.YAW) || 90)}, ${Number((args && args.SPEED) || 220)})`, false, 6000);
-  }
-  carTurnByDeg(args) {
-    return this._execRepl(`_kb_lite_car.turn_by_deg(${Number((args && args.DEG) || 90)}, ${Number((args && args.SPEED) || 220)})`, false, 6000);
+  carTurn(args) {
+    return this._execRepl(
+      `_kb_lite_car.car_turn(${this._pyQuote((args && args.MODE) || 'abs')}, ${Number((args && args.DEG) || 90)}, ${Number((args && args.SPEED) || 220)})`,
+      false, 6500
+    );
   }
   carStop() { return this._execRepl('_kb_lite_car.stop_car()'); }
-
-  pcaServo180(args) {
-    return this._execRepl(`_kb_lite_car.pca_servo180(${Number((args && args.CH) || 0)}, ${Number((args && args.DEG) || 90)})`);
-  }
-  pcaServoRelease(args) {
-    return this._execRepl(`_kb_lite_car.pca_release(${Number((args && args.CH) || 0)})`);
+  carGetMetric(args) { return this._execRepl(`_kb_lite_car.get_metric(${this._pyQuote((args && args.METRIC) || 'yaw')})`, true); }
+  pcaServo(args) {
+    return this._execRepl(`_kb_lite_car.pca_act(${this._pyQuote((args && args.ACTION) || 'set')}, ${Number((args && args.CH) || 0)}, ${Number((args && args.DEG) || 90)})`);
   }
 }
 
