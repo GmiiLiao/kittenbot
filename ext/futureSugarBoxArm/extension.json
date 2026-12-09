@@ -1,0 +1,19 @@
+{
+  "id": "futureSugarBoxArm",
+  "name": "方糖盒4軸手臂",
+  "extensionId": "futureSugarBoxArm",
+  "version": "1.0.0",
+  "describe": "未來板+方糖盒 4軸串列編碼馬達機械手臂 (ID 1~8、4軸獨立方向/減速比/軟限位保護、4軸同步聯動、手動示教錄製回放、按需精簡 MicroPython 轉碼)",
+  "type": "scratch3",
+  "image": "icon.png",
+  "color1": "#7C3AED",
+  "color2": "#6D28D9",
+  "color3": "#5B21B6",
+  "tags": [
+    "device",
+    "actuator",
+    "robot"
+  ],
+  "weights": 691,
+  "examples": []
+}

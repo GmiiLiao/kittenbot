@@ -120,3 +120,21 @@
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureKoi2I2C/futureKoi2I2C.zip
   ```
+
+---
+
+### 7. 方糖盒4軸手臂 (`futureSugarBoxArm` v1.0.0 - 4軸編碼馬達機械手臂 + 軟限位保護 + 手動示教回放)
+適用：原版未來板 (`ESP32`, `futureboard@kext`) + 方糖盒 (`SugarBox`) `P2/P12` 4 顆串列編碼馬達（支援 **ID 1~8 號**、4 軸獨立方向／減速比／軟限位安全保護、4 軸同步聯動、夾爪開合、手動釋放扭力示教點位錄製與連續回放，共 **10 顆下拉積木**，支援線上互動與 MicroPython 按需精簡轉碼離線執行）。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/FutureBoard_SugarBox_4AxisArm_Plugin.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/FutureBoard_SugarBox_4AxisArm_Plugin.zip
+  ```
+- **可用網址 C (子目錄路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureSugarBoxArm/futureSugarBoxArm.zip
+  ```
