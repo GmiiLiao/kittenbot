@@ -609,21 +609,46 @@ class TelegramBotExtension {
         });
     }
 
+    _showToast (msg, isError) {
+        try {
+            if (typeof document === 'undefined' || !document.body) return;
+            const el = document.createElement('div');
+            el.textContent = msg;
+            el.style.cssText = 'position:fixed;top:18px;right:18px;z-index:9999999;padding:12px 18px;border-radius:10px;color:#fff;font-size:14px;font-family:sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.3);max-width:420px;word-break:break-word;background:' + (isError ? '#D93025' : '#0F9D58') + ';';
+            document.body.appendChild(el);
+            setTimeout(() => { try { document.body.removeChild(el); } catch (e) {} }, isError ? 5000 : 2800);
+        } catch (e) {}
+    }
+
     _requestForm (method, formData) {
         const token = this.bot && this.bot.token;
-        if (!token) return Promise.reject(new Error('Please set the bot first.'));
+        if (!token) {
+            this._showToast('❌ 請先執行「設定機器人 token」積木！', true);
+            return Promise.reject(new Error('Please set the bot first.'));
+        }
         return fetch(`${TELEGRAM_API}/bot${token}/${method}`, {
             method: 'POST',
             body: formData
         }).then(r => r.json()).then(json => {
-            if (json.ok) return json.result;
-            throw new Error(json.description || `Telegram error in ${method}`);
+            if (json.ok) {
+                this._showToast(`✅ Telegram ${method} 發送成功！`, false);
+                return json.result;
+            }
+            const errMsg = json.description || `Telegram error in ${method}`;
+            this._showToast(`❌ Telegram ${method} 失敗：${errMsg}`, true);
+            throw new Error(errMsg);
+        }).catch(err => {
+            if (!String(err && err.message || '').includes('Telegram')) {
+                this._showToast(`❌ 網路或上傳失敗：${err.message || err}`, true);
+            }
+            throw err;
         });
     }
 
     _dataURLtoBlob (dataURL) {
         const parts = dataURL.split(',');
-        const mime = parts[0].match(/:(.*?);/)[1];
+        const m = parts[0].match(/:(.*?);/);
+        const mime = (m && m[1]) ? m[1] : 'application/octet-stream';
         const binary = atob(parts[1]);
         const arr = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) arr[i] = binary.charCodeAt(i);
@@ -634,13 +659,7 @@ class TelegramBotExtension {
         if (!dirHandle || !filename) return null;
         try {
             const fh = await dirHandle.getFileHandle(filename);
-            const file = await fh.getFile();
-            return await new Promise((resolve) => {
-                const reader = new FileReader();
-                reader.onload = (e) => resolve(e.target.result);
-                reader.onerror = () => resolve(null);
-                reader.readAsDataURL(file);
-            });
+            return await fh.getFile(); // Native File object (no base64 overhead/crash!)
         } catch (e) {
             return null;
         }
@@ -717,10 +736,10 @@ class TelegramBotExtension {
                     try {
                         const dh = await window.showDirectoryPicker({ mode: 'read' });
                         this._dirHandle = dh;
-                        const dataUrl = await this._readFileFromDir(dh, baseName);
-                        if (dataUrl) {
+                        const fileObj = await this._readFileFromDir(dh, baseName);
+                        if (fileObj) {
                             cleanup();
-                            resolve({ dataUrl, displayPath: targetPath || (dh.name + '/' + baseName) });
+                            resolve({ file: fileObj, displayPath: targetPath || (dh.name + '/' + baseName) });
                         } else {
                             hint.textContent = `在該資料夾中找不到「${baseName}」，請確認選對資料夾或直接點「瀏覽單一檔案」。`;
                             hint.style.color = '#D93025';
@@ -747,12 +766,9 @@ class TelegramBotExtension {
                 const file = fi.files && fi.files[0];
                 cleanup();
                 if (!file) { resolve(null); return; }
-                // Electron Desktop provides file.path (full disk path); Web browser provides file.name
-                const displayPath = file.path || file.name || '';
-                const reader = new FileReader();
-                reader.onload  = (e) => resolve({ dataUrl: e.target.result, displayPath });
-                reader.onerror = () => resolve(null);
-                reader.readAsDataURL(file);
+                // Electron Desktop provides file.path (full disk path); Web browser hides full path so preserve targetPath if user already entered one
+                const displayPath = file.path || targetPath || file.name || '';
+                resolve({ file, displayPath });
             };
 
             btnRow.append(btnPick, btnCancel);
@@ -910,6 +926,7 @@ class TelegramBotExtension {
             value.startsWith('/') || value.startsWith('~/') || value.startsWith('./') ||
             /^[a-zA-Z]:[\\/]/.test(value) || /\.[a-zA-Z0-9]{2,5}$/.test(value)
         );
+        let fileObj = null;
         // Desktop KittenBlock (Electron): support reading local file path directly via Node fs
         if (isLocalPath) {
             let localUploaded = false;
@@ -939,34 +956,24 @@ class TelegramBotExtension {
                 console.warn('[TelegramBot] Local fs read unavailable in browser, falling back to file picker:', e.message);
             }
             if (!localUploaded) {
-                // 1) Check in-memory path cache (previously picked path -> zero popup!)
                 const origPath = value;
                 const baseName = origPath.split('/').pop().split('\\').pop();
-                if (this._fileCache && this._fileCache[origPath]) {
-                    value = this._fileCache[origPath];
+                // 1) Check in-memory File cache (previously picked path or filename -> zero popup!)
+                if (this._fileCache && (this._fileCache[origPath] || this._fileCache[baseName])) {
+                    fileObj = this._fileCache[origPath] || this._fileCache[baseName];
                 } else if (this._dirHandle) {
                     // 2) Check previously authorized Chrome folder handle -> auto-read any file in folder!
-                    const fromDir = await this._readFileFromDir(this._dirHandle, baseName);
-                    if (fromDir) {
-                        value = fromDir;
-                    } else {
-                        const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
-                        if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
-                        value = picked.dataUrl;
-                        this._fileCache[origPath] = value;
-                        if (picked.displayPath) {
-                            this._fileCache[picked.displayPath] = value;
-                            this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
-                        }
-                    }
-                } else {
+                    fileObj = await this._readFileFromDir(this._dirHandle, baseName);
+                }
+                if (!fileObj) {
                     // 3) First time in web browser -> ask user to authorize folder once OR pick single file
                     const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
-                    if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
-                    value = picked.dataUrl;
-                    this._fileCache[origPath] = value;
+                    if (!picked || !picked.file) { console.log('[TelegramBot] File picker cancelled'); return; }
+                    fileObj = picked.file;
+                    this._fileCache[origPath] = fileObj;
+                    if (fileObj.name) this._fileCache[fileObj.name] = fileObj;
                     if (picked.displayPath) {
-                        this._fileCache[picked.displayPath] = value;
+                        this._fileCache[picked.displayPath] = fileObj;
                         this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
                     }
                 }
@@ -976,16 +983,26 @@ class TelegramBotExtension {
         if (isPlaceholder) {
             console.log('[TelegramBot] Opening file picker for', mediaParam);
             const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', '');
-            if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
-            value = picked.dataUrl;
+            if (!picked || !picked.file) { console.log('[TelegramBot] File picker cancelled'); return; }
+            fileObj = picked.file;
+            if (fileObj.name) this._fileCache[fileObj.name] = fileObj;
             if (picked.displayPath) {
-                this._fileCache[picked.displayPath] = value;
+                this._fileCache[picked.displayPath] = fileObj;
                 this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
             }
         }
+        if (fileObj) {
+            // Upload native File object directly via multipart/form-data (preserves real filename & MIME, zero base64 crash!)
+            const formData = new FormData();
+            formData.append('chat_id', String(chatid));
+            formData.append(mediaParam, fileObj, fileObj.name || 'file.bin');
+            for (const [k, v] of Object.entries(extra)) { if (v !== undefined) formData.append(k, String(v)); }
+            return this._requestForm(method, formData).then(res => {
+                if (this.bot) this.bot[storeKey] = res;
+            });
+        }
         const params = Object.assign({ chat_id: chatid }, extra);
         if (value.startsWith('data:')) {
-            // Local file selected via picker – upload as multipart/form-data
             const ext = (value.split(';')[0].split('/')[1] || 'bin').replace('jpeg','jpg');
             const blob = this._dataURLtoBlob(value);
             const formData = new FormData();
