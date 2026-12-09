@@ -100,3 +100,23 @@
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/RotricsDexArm/RotricsDexArm.zip
   ```
+
+---
+
+### 6. KOI2 (方糖盒I2C埠) (`futureKoi2I2C` v1.0.0 - 未來板 + 方糖盒 I2C 埠實機驗證，支援線上互動與離線下載)
+適用：原版未來板 (`ESP32`, `futureboard@kext`) + 方糖盒 (`SugarBox`)，直接將 **KOI2** 插在方糖盒的 **I2C 埠**（實機驗證 ESP32 `GPIO 15` = TX/SCL、`GPIO 21` = RX/SDA，以 `UART(1, 115200, tx=15, rx=21)` 雙向通訊，無需額外 `koi2.py` 模組），共 17 顆下拉整合積木，支援線上即時互動控制與 MicroPython 按需精簡轉碼下載到未來板離線運行（人臉偵測/屬性、顏色追蹤/色塊學習、巡線、交通號誌/手勢/20類物體、QRCode/條碼、分類器訓練/辨識、螢幕顯示/拍照/自訂指令）。
+
+> 💡 **硬體提醒**：由於方糖盒 I2C 埠與未來板板載 I2C (`GPIO 15/21`) 共用腳位，插著 KOI2 開機時出現 `sensor init fail` 屬正常現象，不影響程式執行；使用期間無法同時讀取板載 I2C 感測器。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/futureKoi2I2C.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/futureKoi2I2C.zip
+  ```
+- **可用網址 C (子目錄路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureKoi2I2C/futureKoi2I2C.zip
+  ```
