@@ -1,7 +1,8 @@
-/* 未來板 (FutureBoard ESP32) + 方糖盒 (SugarBox) 零飄移航向鎖定與雙編碼馬達差速同步擴展插件
+/* 未來板 (FutureBoard ESP32) + 方糖盒 (SugarBox) 雙輪差速 / 四輪麥克納姆輪航向車控擴展插件 v2.0.0
  * 支援：
- *   1. 線上即時互動模式 (透過未來板 REPL 即時執行 MicroPython)
- *   2. MicroPython 按需精簡程式碼生成與上傳模式 (只輸出有用到的函式，節省主控器空間，並標記 masterExt 避免代碼模式積木變灰)
+ *   1. 雙輪差速車 (2WD) 與 四輪麥克納姆輪全向車 (4WD Mecanum，支援前進/後退/左右平移/斜向/任意角度向量移動＋航向鎖定)
+ *   2. 串列編碼馬達 ID 1~8 號全支援
+ *   3. 下拉選單精簡整合為 9 顆積木，同時支援線上即時互動 (REPL) 與離線 MicroPython 按需精簡轉碼上傳
  */
 const EXT_ID = 'futureSugarBoxCar';
 
@@ -10,9 +11,11 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
+  " _v=20",
   " def __init__(s):",
-  "  s.em=s.ml=s.mr=s.pl=s.pr=None;s.lid,s.rid,s.ld,s.rd=1,2,-1,1;s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
-  "  s.kpy,s.kiy,s.kdy,s.kpe=6.0,0.08,1.5,2.2;s.yz=s.ho=s.fy=s.iy=s.le=s.al=s.ar=s.dl0=s.dr0=0.0"
+  "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
+  "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
+  "  s.kpy,s.kiy,s.kdy,s.kpe=6.0,0.08,1.5,2.2;s.yz=s.ho=s.fy=s.iy=s.le=0.0"
 ];
 const MPY_FOOTER = ["_kb_sb_car=_KBSugarBoxHeadingCar()"];
 const MPY_METHODS = {
@@ -24,20 +27,32 @@ const MPY_METHODS = {
     "  try:from future import sensor as _f;return float(_f.heading())%360.0",
     "  except Exception:return 0.0"
   ]},
-  sb_init: { deps: ['_upd', 'sb_reset_heading', 'sb_reset_encoders'], code: [
-    " def sb_init(s,l_port=1,l_dir=-1,r_port=2,r_dir=1,wheel_cm=6.6,axle_cm=14.2,use_comp=0,turn_gain=1.0):",
+  _init_hw: { deps: ['_upd', 'sb_reset'], code: [
+    " def _init_hw(s,ids,dirs,wheel_cm,axle_cm,use_comp,turn_gain,mec):",
     "  import math,time",
-    "  s.lid,s.rid=int(l_port),int(r_port);s.ld=1 if int(l_dir)>=0 else -1;s.rd=1 if int(r_dir)>=0 else -1",
+    "  s.mec=bool(mec);s.ids=[int(x) for x in ids];s.dirs=[1 if int(x)>=0 else -1 for x in dirs]",
+    "  n=len(s.ids);s.p=[None]*n;s.a=[0.0]*n;s.a0=[0.0]*n",
     "  s.wd=max(1.0,float(wheel_cm));s.wc=math.pi*s.wd;s.ax=max(1.0,float(axle_cm));s.tg=max(0.1,float(turn_gain));s.uc=bool(int(use_comp))",
     "  try:",
-    "   from encoderMotor import EncoderMotor;em=EncoderMotor('P2','P12',timeout_ms=25)",
-    "   q1=em.quick_query(s.lid);time.sleep_ms(12);q2=em.quick_query(s.rid);time.sleep_ms(12);s.em=em",
-    "   if q1 or q2:",
-    "    try:em.set_mode(2,s.lid);time.sleep_ms(8);em.set_mode(2,s.rid);time.sleep_ms(8);em.set_mode(2,0xFD);time.sleep_ms(8)",
+    "   from encoderMotor import EncoderMotor;em=EncoderMotor('P2','P12',timeout_ms=25);s.em=em;s.ml=s.mr=None",
+    "   for mid in s.ids:",
+    "    try:em.quick_query(mid);time.sleep_ms(8);em.set_mode(2,mid);time.sleep_ms(6)",
     "    except Exception:pass",
+    "   try:em.set_mode(2,0xFD);time.sleep_ms(6)",
+    "   except Exception:pass",
     "  except Exception:",
-    "   import sugarbox;s.em=None;s.ml=sugarbox.EMotor(s.lid);s.mr=sugarbox.EMotor(s.rid)",
-    "  s.pl=s.pr=None;s.al=s.ar=0.0;s._upd();s.sb_reset_heading();s.sb_reset_encoders()"
+    "   s.em=None",
+    "   if not s.mec:",
+    "    import sugarbox;s.ml=sugarbox.EMotor(s.ids[0]);s.mr=sugarbox.EMotor(s.ids[1])",
+    "  s._upd();s.sb_reset('both')"
+  ]},
+  sb_init: { deps: ['_init_hw'], code: [
+    " def sb_init(s,l_port=1,l_dir=-1,r_port=2,r_dir=1,wheel_cm=6.6,axle_cm=14.2,use_comp=0,turn_gain=1.0):",
+    "  s._init_hw([l_port,r_port],[l_dir,r_dir],wheel_cm,axle_cm,use_comp,turn_gain,False)"
+  ]},
+  sb_mec_init: { deps: ['_init_hw'], code: [
+    " def sb_mec_init(s,fl=1,fr=2,rl=3,rr=4,l_dir=-1,r_dir=1,wheel_cm=6.0,axle_cm=16.0,use_comp=0,turn_gain=1.0):",
+    "  s._init_hw([fl,fr,rl,rr],[l_dir,r_dir,l_dir,r_dir],wheel_cm,axle_cm,use_comp,turn_gain,True)"
   ]},
   sb_set_pid: { deps: [], code: [
     " def sb_set_pid(s,kp_yaw,ki_yaw,kd_yaw,kp_enc,turn_gain=None):",
@@ -45,55 +60,53 @@ const MPY_METHODS = {
     "  if turn_gain is not None:s.tg=max(0.1,float(turn_gain))",
     "  s.iy=s.le=0.0"
   ]},
-  _rp: { deps: ['sb_init'], code: [
-    " def _rp(s):",
-    "  import time",
-    "  if s.em is None and s.ml is None:s.sb_init()",
-    "  if s.em is not None:",
-    "   p1=s.em.get_position(s.lid);time.sleep_ms(10);p2=s.em.get_position(s.rid);time.sleep_ms(8);return p1,p2",
-    "  return s.ml.get_degree(),s.mr.get_degree()"
-  ]},
-  _upd: { deps: ['_rp', '_w'], code: [
+  _upd: { deps: ['_w'], code: [
     " def _upd(s):",
+    "  import time",
+    "  if s.em is None and s.ml is None:return",
     "  try:",
-    "   p1,p2=s._rp()",
-    "   if p1 is not None:",
-    "    p1=float(p1)",
-    "    if s.pl is None:s.pl=p1",
-    "    dl=p1-s.pl",
-    "    if abs(dl)>180.0:dl=s._w(dl)",
-    "    s.pl=p1;s.al+=dl*s.ld",
-    "   if p2 is not None:",
-    "    p2=float(p2)",
-    "    if s.pr is None:s.pr=p2",
-    "    dr=p2-s.pr",
-    "    if abs(dr)>180.0:dr=s._w(dr)",
-    "    s.pr=p2;s.ar+=dr*s.rd",
+    "   if s.em is not None:",
+    "    for i,mid in enumerate(s.ids):",
+    "     pv=s.em.get_position(mid);time.sleep_ms(6)",
+    "     if pv is not None:",
+    "      pv=float(pv)",
+    "      if s.p[i] is None:s.p[i]=pv",
+    "      d=pv-s.p[i]",
+    "      if abs(d)>180.0:d=s._w(d)",
+    "      s.p[i]=pv;s.a[i]+=d*s.dirs[i]",
+    "   else:",
+    "    for i,m in enumerate((s.ml,s.mr)):",
+    "     pv=float(m.get_degree())",
+    "     if s.p[i] is None:s.p[i]=pv",
+    "     d=pv-s.p[i]",
+    "     if abs(d)>180.0:d=s._w(d)",
+    "     s.p[i]=pv;s.a[i]+=d*s.dirs[i]",
     "  except Exception:pass"
   ]},
-  sb_reset_heading: { deps: ['_upd', '_rh'], code: [
-    " def sb_reset_heading(s):",
-    "  import math,time;s._upd();s.ho=s.al-s.ar;ss=sc=0.0",
-    "  for _ in range(5):h=s._rh();ss+=math.sin(math.radians(h));sc+=math.cos(math.radians(h));time.sleep_ms(10)",
-    "  s.yz=math.degrees(math.atan2(ss,sc))%360.0;s.fy=s.iy=s.le=0.0"
+  _lr: { deps: [], code: [
+    " def _lr(s):",
+    "  if s.mec and len(s.a)>=4:return 0.5*(s.a[0]+s.a[2]),0.5*(s.a[1]+s.a[3])",
+    "  return s.a[0],s.a[1]"
   ]},
-  sb_reset_encoders: { deps: ['_upd'], code: [
-    " def sb_reset_encoders(s):s._upd();s.dl0,s.dr0=s.al,s.ar"
+  sb_reset: { deps: ['_upd', '_lr', '_rh'], code: [
+    " def sb_reset(s,act='both'):",
+    "  import math,time;s._upd();a=str(act)",
+    "  if a in ('heading','both'):",
+    "   al,ar=s._lr();s.ho=al-ar;ss=sc=0.0",
+    "   for _ in range(5):h=s._rh();ss+=math.sin(math.radians(h));sc+=math.cos(math.radians(h));time.sleep_ms(10)",
+    "   s.yz=math.degrees(math.atan2(ss,sc))%360.0;s.fy=s.iy=s.le=0.0",
+    "  if a in ('encoders','both'):",
+    "   s.a0=[x for x in s.a]"
   ]},
   sb_get_compass_yaw: { deps: ['_w', '_rh'], code: [
     " def sb_get_compass_yaw(s):",
     "  raw=s._w(s._rh()-s.yz);s.fy=s._w(s.fy+0.35*s._w(raw-s.fy));return round(s.fy,2)"
   ]},
-  sb_wheel_degs: { deps: ['_upd'], code: [
-    " def sb_wheel_degs(s,refresh=True):",
-    "  if refresh:s._upd()",
-    "  return round(s.al-s.dl0,2),round(s.ar-s.dr0,2)"
-  ]},
-  sb_get_enc_yaw: { deps: ['_upd'], code: [
+  sb_get_enc_yaw: { deps: ['_upd', '_lr'], code: [
     " def sb_get_enc_yaw(s,refresh=False):",
     "  if refresh:s._upd()",
-    "  dn=2.0*(s.ax/s.wd)*s.tg",
-    "  return round(((s.al-s.ar)-s.ho)/dn,2) if dn>0 else 0.0"
+    "  al,ar=s._lr();dn=2.0*(s.ax/s.wd)*s.tg",
+    "  return round(((al-ar)-s.ho)/dn,2) if dn>0 else 0.0"
   ]},
   sb_get_fused_yaw: { deps: ['sb_get_enc_yaw', 'sb_get_compass_yaw', '_w'], code: [
     " def sb_get_fused_yaw(s,refresh=False):",
@@ -105,54 +118,80 @@ const MPY_METHODS = {
     "  df=s._w(s.sb_get_compass_yaw()-ey)",
     "  return ey if abs(df)>20.0 else round(ey+0.15*df,2)"
   ]},
-  sb_get_dist_cm: { deps: ['sb_wheel_degs'], code: [
-    " def sb_get_dist_cm(s,refresh=False):",
-    "  dl,dr=s.sb_wheel_degs(refresh);return round((0.5*(dl+dr)/360.0)*s.wc,2)"
+  _dxy: { deps: ['_upd'], code: [
+    " def _dxy(s,refresh=False):",
+    "  if refresh:s._upd()",
+    "  ds=[s.a[i]-s.a0[i] for i in range(len(s.a))]",
+    "  if s.mec and len(ds)>=4:",
+    "   dy=(0.25*(ds[0]+ds[1]+ds[2]+ds[3])/360.0)*s.wc",
+    "   dx=(0.25*(ds[0]-ds[1]-ds[2]+ds[3])/360.0)*s.wc",
+    "   return dx,dy",
+    "  return 0.0,(0.5*(ds[0]+ds[1])/360.0)*s.wc"
   ]},
-  sb_set_rpm: { deps: ['sb_init'], code: [
-    " def sb_set_rpm(s,l_dps,r_dps):",
+  sb_get_metric: { deps: ['sb_get_fused_yaw', 'sb_get_enc_yaw', 'sb_get_compass_yaw', '_dxy'], code: [
+    " def sb_get_metric(s,m='fused_yaw'):",
+    "  import math;k=str(m)",
+    "  if k=='fused_yaw':return s.sb_get_fused_yaw(True)",
+    "  if k=='enc_yaw':return s.sb_get_enc_yaw(True)",
+    "  if k=='comp_yaw':return s.sb_get_compass_yaw()",
+    "  dx,dy=s._dxy(True)",
+    "  if k=='strafe_cm':return round(dx,2)",
+    "  if k=='dist_cm':return round(math.hypot(dx,dy),2) if s.mec else round(dy,2)",
+    "  return 0.0"
+  ]},
+  _set_wheels: { deps: ['sb_init'], code: [
+    " def _set_wheels(s,spds):",
     "  import time",
     "  if s.em is None and s.ml is None:s.sb_init()",
-    "  l=int(max(-700.0,min(700.0,float(l_dps)))*s.ld);r=int(max(-700.0,min(700.0,float(r_dps)))*s.rd)",
-    "  if s.em is not None:s.em.set_speed(s.lid,l,0);time.sleep_ms(8);s.em.set_speed(s.rid,r,0);time.sleep_ms(8)",
-    "  else:s.ml.run(speed=l/6.0);s.mr.run(speed=r/6.0)"
+    "  mx=max([abs(float(v)) for v in spds]+[1.0])",
+    "  sc=700.0/mx if mx>700.0 else 1.0",
+    "  if s.em is not None:",
+    "   for i,mid in enumerate(s.ids):",
+    "    v=int(float(spds[i])*sc*s.dirs[i])",
+    "    s.em.set_speed(mid,v,0);time.sleep_ms(6)",
+    "  elif s.ml is not None:",
+    "   s.ml.run(speed=(float(spds[0])*sc*s.dirs[0])/6.0)",
+    "   s.mr.run(speed=(float(spds[1])*sc*s.dirs[1])/6.0)"
   ]},
   sb_stop: { deps: [], code: [
     " def sb_stop(s):",
     "  import time",
-    "  if s.em is not None:s.em.set_speed(s.lid,0,0);time.sleep_ms(8);s.em.set_speed(s.rid,0,0);time.sleep_ms(8)",
+    "  if s.em is not None:",
+    "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(6)",
     "  elif s.ml is not None:s.ml.stop();s.mr.stop()"
   ]},
-  sb_straight_step: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_set_rpm'], code: [
-    " def sb_straight_step(s,base_dps=240,target_yaw=0.0):",
-    "  s._upd();ey=float(target_yaw)-s.sb_get_fused_yaw(False);s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
-    "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(float(base_dps))*0.65);c=max(-mc,min(mc,c))",
-    "  s.sb_set_rpm(float(base_dps)+c,float(base_dps)-c)"
+  sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels'], code: [
+    " def sb_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
+    "  import math;s._upd()",
+    "  ey=float(target_yaw)-s.sb_get_fused_yaw(False);s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
+    "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
+    "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
+    "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
+    "  else:s._set_wheels([vy+c,vy-c])"
   ]},
-  sb_move_cm: { deps: ['sb_reset_encoders', 'sb_get_dist_cm', 'sb_straight_step', 'sb_stop', '_upd'], code: [
-    " def sb_move_cm(s,target_yaw,dist_cm,speed_dps=240):",
-    "  import time;d,sp=float(dist_cm),abs(float(speed_dps))",
-    "  if d==0 or sp==0:return",
-    "  s.sb_reset_encoders();s.iy=s.le=0.0;sd=sp if d>0 else -sp;ta=abs(d)",
+  sb_move: { deps: ['sb_reset', '_dxy', 'sb_step', 'sb_stop', '_upd'], code: [
+    " def sb_move(s,target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
+    "  import math,time;v=float(val);sp=abs(float(speed_dps));dg=float(dir_deg)",
+    "  if v==0 or sp==0:return",
+    "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
+    "  s.sb_reset('encoders');s.iy=s.le=0.0",
     "  try:",
-    "   while True:",
-    "    rm=ta-abs(s.sb_get_dist_cm(False))",
-    "    if rm<=0.2:break",
-    "    s.sb_straight_step(sd*min(1.0,max(0.32,rm/4.0)),target_yaw);time.sleep_ms(10)",
+    "   if str(unit)=='sec':",
+    "    ms=int(v*1000.0);t0=time.ticks_ms()",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(target_yaw,dg,sp);time.sleep_ms(10)",
+    "   else:",
+    "    while True:",
+    "     dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
+    "     rm=v-tr",
+    "     if rm<=0.25:break",
+    "     s.sb_step(target_yaw,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
   ]},
-  sb_move_sec: { deps: ['sb_reset_encoders', 'sb_straight_step', 'sb_stop', '_upd'], code: [
-    " def sb_move_sec(s,target_yaw,sec,speed_dps=240):",
-    "  import time;ms=int(float(sec)*1000)",
-    "  if ms<=0:return",
-    "  s.sb_reset_encoders();s.iy=s.le=0.0;t0=time.ticks_ms()",
-    "  try:",
-    "   while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_straight_step(speed_dps,target_yaw);time.sleep_ms(10)",
-    "  finally:s.sb_stop();s._upd()"
-  ]},
-  sb_turn_to_yaw: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', 'sb_set_rpm'], code: [
-    " def sb_turn_to_yaw(s,target_yaw,max_dps=200,tol=0.35,timeout_ms=5000):",
-    "  import time;ty=float(target_yaw);mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms()",
+  sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels'], code: [
+    " def sb_turn(s,mode='abs',deg=90,max_dps=200,tol=0.35,timeout_ms=5000):",
+    "  import time;s._upd()",
+    "  ty=float(deg) if str(mode)=='abs' else s.sb_get_fused_yaw(False)+float(deg)",
+    "  mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms()",
     "  if s.em is not None:",
     "   for _ in range(3):",
     "    s._upd();er=ty-s.sb_get_fused_yaw(False)",
@@ -161,9 +200,9 @@ const MPY_METHODS = {
     "    if wdeg<1:break",
     "    sp=int(max(55.0,min(mr,abs(er)*4.5+35.0)));sgn=1 if er>0 else -1",
     "    try:",
-    "     s.em.set_mode(2,s.lid);time.sleep_ms(5);s.em.set_mode(2,s.rid);time.sleep_ms(5)",
-    "     s.em.set_position_speed(s.lid,wdeg*sgn*s.ld,sp);time.sleep_ms(6)",
-    "     s.em.set_position_speed(s.rid,-wdeg*sgn*s.rd,sp)",
+    "     signs=[1,-1,1,-1] if s.mec else [1,-1]",
+    "     for i,mid in enumerate(s.ids):s.em.set_mode(2,mid);time.sleep_ms(4)",
+    "     for i,mid in enumerate(s.ids):s.em.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(5)",
     "     wt=int((wdeg/float(sp))*1000.0)+140;w0=time.ticks_ms()",
     "     while time.ticks_diff(time.ticks_ms(),w0)<wt:s._upd();time.sleep_ms(12)",
     "    except Exception:break",
@@ -176,17 +215,15 @@ const MPY_METHODS = {
     "     if ok>=2:break",
     "    else:",
     "     ok=0;it=max(-30.0,min(30.0,it+er));sp=max(42.0,min(mr,abs(4.8*er+0.35*it+1.2*dr)))",
-    "     if er>0:s.sb_set_rpm(sp,-sp)",
-    "     else:s.sb_set_rpm(-sp,sp)",
+    "     sgn=1.0 if er>0 else -1.0",
+    "     if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
+    "     else:s._set_wheels([sp*sgn,-sp*sgn])",
     "    time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
-  ]},
-  sb_turn_by_deg: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_turn_to_yaw'], code: [
-    " def sb_turn_by_deg(s,delta_deg,max_dps=200):",
-    "  s._upd();s.sb_turn_to_yaw(s.sb_get_fused_yaw(False)+float(delta_deg),max_dps)"
   ]}
 };
 const MPY_ORDER = Object.keys(MPY_METHODS);
+
 function buildMpyHelper(usedSet) {
   const active = new Set();
   const add = (k) => {
@@ -257,9 +294,7 @@ class FutureSugarBoxCarExtension {
         const pe = rt.peripheralExtensions || {};
         Object.keys(pe).forEach((k) => {
           const ext = pe[k];
-          if (ext && ext.gen) {
-            this._registerOnGenerator(ext.gen);
-          }
+          if (ext && ext.gen) this._registerOnGenerator(ext.gen);
         });
       }
       this._restoreBlockColors();
@@ -272,15 +307,48 @@ class FutureSugarBoxCarExtension {
     this._hookTimer = setInterval(tryHookAll, 600);
   }
 
-  _getArg(gen, block, name, defVal) {
+  _pyQuote(v) {
+    return JSON.stringify(String(v === undefined || v === null ? '' : v));
+  }
+
+  _getNumArg(gen, block, name, defVal) {
     if (block && block.getField && block.getField(name)) {
-      return block.getFieldValue(name);
+      return String(block.getFieldValue(name));
+    }
+    if (block && block.getInputTargetBlock) {
+      const tb = block.getInputTargetBlock(name);
+      if (tb && tb.type && tb.type.includes('_menu_')) {
+        try {
+          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
+          if (mv !== undefined && mv !== null) return String(mv);
+        } catch (e) {}
+      }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
       if (v !== undefined && v !== null && v !== '') return v;
     }
-    return defVal;
+    return String(defVal);
+  }
+
+  _getStrArg(gen, block, name, defVal) {
+    if (block && block.getField && block.getField(name)) return this._pyQuote(block.getFieldValue(name));
+    if (block && block.getInputTargetBlock) {
+      const tb = block.getInputTargetBlock(name);
+      if (!tb) return this._pyQuote(defVal);
+      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') return this._pyQuote(tb.getFieldValue('TEXT'));
+      if (tb.type && tb.type.includes('_menu_')) {
+        try {
+          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
+          if (mv !== undefined && mv !== null) return this._pyQuote(mv);
+        } catch (e) {}
+      }
+    }
+    if (gen && gen.valueToCode && block) {
+      const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+    return this._pyQuote(defVal);
   }
 
   _ensureGenDefs(gen, usedMethods) {
@@ -291,16 +359,16 @@ class FutureSugarBoxCarExtension {
       this._usedByDefs.set(gen.definitions_, used);
     }
     (usedMethods || []).forEach((m) => used.add(m));
-    gen.definitions_['import_time'] = 'import time';
     gen.definitions_['import_math'] = 'import math';
-    gen.definitions_['kb_sb_car_helper'] = buildMpyHelper(used);
+    gen.definitions_['import_time'] = 'import time';
+    gen.definitions_['kb_sugarbox_car_helper'] = buildMpyHelper(used);
   }
 
   _registerOnGenerator(gen) {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['DIR_SIGN', 'SB_EM_PORT', 'SB_COMP_MODE'];
+    const menus = ['DIR_SIGN', 'SB_EM_PORT', 'SB_COMP_MODE', 'SB_RESET', 'SB_MOVE_DIR', 'SB_MOVE_UNIT', 'SB_TURN_MODE', 'SB_METRIC'];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
         gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
@@ -325,59 +393,17 @@ class FutureSugarBoxCarExtension {
       });
     };
 
-    regCmd('sbCarInit', ['sb_init'], (g, b) => {
-      const lp = this._getArg(g, b, 'L_PORT', '1');
-      const ld = this._getArg(g, b, 'L_DIR', '-1');
-      const rp = this._getArg(g, b, 'R_PORT', '2');
-      const rd = this._getArg(g, b, 'R_DIR', '1');
-      const wd = this._getArg(g, b, 'WHEEL_CM', '6.6');
-      const ax = this._getArg(g, b, 'AXLE_CM', '14.2');
-      const cm = this._getArg(g, b, 'COMP', '0');
-      const tg = this._getArg(g, b, 'TURN_GAIN', '1.0');
-      return `_kb_sb_car.sb_init(${lp}, ${ld}, ${rp}, ${rd}, ${wd}, ${ax}, ${cm}, ${tg})`;
-    });
-    regCmd('sbCarResetHeading', ['sb_reset_heading'], () => `_kb_sb_car.sb_reset_heading()`);
-    regCmd('sbCarResetEncoders', ['sb_reset_encoders'], () => `_kb_sb_car.sb_reset_encoders()`);
-    regCmd('sbCarSetPid', ['sb_set_pid'], (g, b) => {
-      const kpy = this._getArg(g, b, 'KP_YAW', '6.0');
-      const kiy = this._getArg(g, b, 'KI_YAW', '0.08');
-      const kdy = this._getArg(g, b, 'KD_YAW', '1.5');
-      const kpe = this._getArg(g, b, 'KP_ENC', '2.2');
-      const tg = this._getArg(g, b, 'TURN_GAIN', '1.0');
-      return `_kb_sb_car.sb_set_pid(${kpy}, ${kiy}, ${kdy}, ${kpe}, ${tg})`;
-    });
-    regCmd('sbCarMoveCm', ['sb_move_cm'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const cm = this._getArg(g, b, 'CM', '20');
-      const rpm = this._getArg(g, b, 'RPM', '240');
-      return `_kb_sb_car.sb_move_cm(${yaw}, ${cm}, ${rpm})`;
-    });
-    regCmd('sbCarMoveSec', ['sb_move_sec'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const sec = this._getArg(g, b, 'SEC', '2');
-      const rpm = this._getArg(g, b, 'RPM', '240');
-      return `_kb_sb_car.sb_move_sec(${yaw}, ${sec}, ${rpm})`;
-    });
-    regCmd('sbCarStraightStep', ['sb_straight_step'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '0');
-      const rpm = this._getArg(g, b, 'RPM', '240');
-      return `_kb_sb_car.sb_straight_step(${rpm}, ${yaw})`;
-    });
-    regCmd('sbCarTurnToYaw', ['sb_turn_to_yaw'], (g, b) => {
-      const yaw = this._getArg(g, b, 'YAW', '90');
-      const rpm = this._getArg(g, b, 'RPM', '200');
-      return `_kb_sb_car.sb_turn_to_yaw(${yaw}, ${rpm})`;
-    });
-    regCmd('sbCarTurnByDeg', ['sb_turn_by_deg'], (g, b) => {
-      const deg = this._getArg(g, b, 'DEG', '90');
-      const rpm = this._getArg(g, b, 'RPM', '200');
-      return `_kb_sb_car.sb_turn_by_deg(${deg}, ${rpm})`;
-    });
+    regCmd('sbCarInit', ['sb_init'], (g, b) => `_kb_sb_car.sb_init(${this._getNumArg(g, b, 'L_PORT', 1)}, ${this._getNumArg(g, b, 'L_DIR', -1)}, ${this._getNumArg(g, b, 'R_PORT', 2)}, ${this._getNumArg(g, b, 'R_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.6)}, ${this._getNumArg(g, b, 'AXLE_CM', 14.2)}, ${this._getNumArg(g, b, 'COMP', 0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
+    regCmd('sbMecanumInit', ['sb_mec_init'], (g, b) => `_kb_sb_car.sb_mec_init(${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'L_DIR', -1)}, ${this._getNumArg(g, b, 'R_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'COMP', 0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
+    regCmd('sbCarReset', ['sb_reset'], (g, b) => `_kb_sb_car.sb_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
+    regCmd('sbCarSetPid', ['sb_set_pid'], (g, b) => `_kb_sb_car.sb_set_pid(${this._getNumArg(g, b, 'KP_YAW', 6.0)}, ${this._getNumArg(g, b, 'KI_YAW', 0.08)}, ${this._getNumArg(g, b, 'KD_YAW', 1.5)}, ${this._getNumArg(g, b, 'KP_ENC', 2.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
+
+    regCmd('sbCarMove', ['sb_move'], (g, b) => `_kb_sb_car.sb_move(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'RPM', 240)})`);
+    regCmd('sbCarStep', ['sb_step'], (g, b) => `_kb_sb_car.sb_step(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'RPM', 240)})`);
+    regCmd('sbCarTurn', ['sb_turn'], (g, b) => `_kb_sb_car.sb_turn(${this._getStrArg(g, b, 'MODE', 'abs')}, ${this._getNumArg(g, b, 'DEG', 90)}, ${this._getNumArg(g, b, 'RPM', 200)})`);
     regCmd('sbCarStop', ['sb_stop'], () => `_kb_sb_car.sb_stop()`);
-    regRep('sbCarGetFusedYaw', ['sb_get_fused_yaw'], () => `_kb_sb_car.sb_get_fused_yaw(True)`);
-    regRep('sbCarGetCompassYaw', ['sb_get_compass_yaw'], () => `_kb_sb_car.sb_get_compass_yaw()`);
-    regRep('sbCarGetEncYaw', ['sb_get_enc_yaw'], () => `_kb_sb_car.sb_get_enc_yaw(True)`);
-    regRep('sbCarGetDistCm', ['sb_get_dist_cm'], () => `_kb_sb_car.sb_get_dist_cm(True)`);
+
+    regRep('sbCarGetMetric', ['sb_get_metric'], (g, b) => `_kb_sb_car.sb_get_metric(${this._getStrArg(g, b, 'METRIC', 'fused_yaw')})`);
   }
 
   _getConnectedBoard() {
@@ -414,36 +440,34 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', '_kb_sb_car' in globals())\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==20)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
-            await board.repl.exec_raw(MPY_HELPER_DEF + "\r\n");
+            await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
           } else {
-            await board.repl.execLine(MPY_HELPER_DEF + "\r\n", 5000);
+            await board.repl.execLine(MPY_HELPER_DEF + '\r\n', 5000);
           }
         }
         if (isReporter) {
           const out = await board.repl.execLine(`print('$tmp=', ${pyLine})\r\n`, timeout);
-          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           if (typeof out === 'string' && out.includes('$tmp=')) {
-            return Number(out.split('$tmp=')[1].trim()) || 0;
+            return Number(out.split('$tmp=')[1].split(/[\r\n]/)[0].trim()) || 0;
           }
+          if (board.processMPYResult) return board.processMPYResult(out, pyLine);
           return out;
-        } else {
-          await board.repl.execLine(`${pyLine}\r\n`, timeout);
         }
+        await board.repl.execLine(`${pyLine}\r\n`, timeout);
         return;
       }
       if (typeof board.micropyExecLine === 'function') {
         if (!this.helpersReady && typeof board.micropyExec === 'function') {
-          await board.micropyExec(MPY_HELPER_DEF + "\r\n");
+          await board.micropyExec(MPY_HELPER_DEF + '\r\n');
           this.helpersReady = true;
         }
         if (isReporter) {
           return await board.micropyExecLine(`print('$tmp=', ${pyLine})`, true, timeout);
-        } else {
-          await board.micropyExecLine(pyLine, false, timeout);
         }
+        await board.micropyExecLine(pyLine, false, timeout);
       }
     } catch (e) {
       console.warn('[futureSugarBoxCar REPL]', e);
@@ -461,15 +485,11 @@ class FutureSugarBoxCarExtension {
       menuIconURI,
       blockIconURI: menuIconURI,
       blocks: [
-        {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '1. 未來板 + 方糖盒 (SugarBox) 雙閉迴路航向初始化'
-        },
+        { func: 'noop', blockType: 'divlabel', text: '1. 底盤初始化 (支援雙輪差速 / 四輪麥輪，電機 ID 1~8)' },
         {
           opcode: 'sbCarInit',
           blockType: 'command',
-          text: '初始化 方糖盒航向小車 左輪[L_PORT]方向[L_DIR] 右輪[R_PORT]方向[R_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應模式[COMP]',
+          text: '初始化 雙輪差速車 左輪[L_PORT]([L_DIR]) 右輪[R_PORT]([R_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
           arguments: {
             L_PORT: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '1' },
             L_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
@@ -482,19 +502,34 @@ class FutureSugarBoxCarExtension {
           }
         },
         {
-          opcode: 'sbCarResetHeading',
+          opcode: 'sbMecanumInit',
           blockType: 'command',
-          text: '將目前車頭方向設為 0° (重置航向角基準)'
+          text: '初始化 四輪麥輪車 左前[FL] 右前[FR] 左後[RL] 右後[RR] 左側[L_DIR] 右側[R_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
+          arguments: {
+            FL: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '1' },
+            FR: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '2' },
+            RL: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '3' },
+            RR: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '4' },
+            L_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
+            R_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
+            WHEEL_CM: { type: 'number', defaultValue: 6.0 },
+            AXLE_CM: { type: 'number', defaultValue: 16.0 },
+            TURN_GAIN: { type: 'number', defaultValue: 1.0 },
+            COMP: { type: 'string', menu: 'SB_COMP_MODE', defaultValue: '0' }
+          }
         },
         {
-          opcode: 'sbCarResetEncoders',
+          opcode: 'sbCarReset',
           blockType: 'command',
-          text: '重置行駛距離里程起點為 0 cm'
+          text: '重置小車基準 [ACTION]',
+          arguments: {
+            ACTION: { type: 'string', menu: 'SB_RESET', defaultValue: 'both' }
+          }
         },
         {
           opcode: 'sbCarSetPid',
           blockType: 'command',
-          text: '設定控制參數 航向Kp[KP_YAW] Ki[KI_YAW] Kd[KD_YAW] 編碼器同步Kp[KP_ENC] 轉向係數[TURN_GAIN]',
+          text: '設定控制參數 航向Kp[KP_YAW] Ki[KI_YAW] Kd[KD_YAW] 編碼同步Kp[KP_ENC] 轉向係數[TURN_GAIN]',
           arguments: {
             KP_YAW: { type: 'number', defaultValue: 6.0 },
             KI_YAW: { type: 'number', defaultValue: 0.08 },
@@ -504,54 +539,35 @@ class FutureSugarBoxCarExtension {
           },
           sepafter: 36
         },
+        { func: 'noop', blockType: 'divlabel', text: '2. 航向鎖定移動、麥輪全向平移與精準轉向' },
         {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '2. 航向鎖定直線行駛與精準轉向'
-        },
-        {
-          opcode: 'sbCarMoveCm',
+          opcode: 'sbCarMove',
           blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 距離 [CM] cm 速度 [RPM] 度/秒(deg/s)',
+          text: '鎖定航向[YAW]° [DIR] [VAL][UNIT] 速度[RPM]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
-            CM: { type: 'number', defaultValue: 20 },
+            DIR: { type: 'string', menu: 'SB_MOVE_DIR', defaultValue: '0' },
+            VAL: { type: 'number', defaultValue: 20 },
+            UNIT: { type: 'string', menu: 'SB_MOVE_UNIT', defaultValue: 'cm' },
             RPM: { type: 'number', defaultValue: 240 }
           }
         },
         {
-          opcode: 'sbCarMoveSec',
+          opcode: 'sbCarStep',
           blockType: 'command',
-          text: '鎖定航向 [YAW]° 直線行駛 時間 [SEC] 秒 速度 [RPM] 度/秒(deg/s)',
+          text: '持續鎖定航向[YAW]° [DIR] (放入重複迴圈) 速度[RPM]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
-            SEC: { type: 'number', defaultValue: 2 },
+            DIR: { type: 'string', menu: 'SB_MOVE_DIR', defaultValue: '0' },
             RPM: { type: 'number', defaultValue: 240 }
           }
         },
         {
-          opcode: 'sbCarStraightStep',
+          opcode: 'sbCarTurn',
           blockType: 'command',
-          text: '持續鎖定航向 [YAW]° 直線前進 (放入重複迴圈) 速度 [RPM] 度/秒(deg/s)',
+          text: '精準原地轉向 [MODE] [DEG]° 最大速度[RPM]度/秒',
           arguments: {
-            YAW: { type: 'number', defaultValue: 0 },
-            RPM: { type: 'number', defaultValue: 240 }
-          }
-        },
-        {
-          opcode: 'sbCarTurnToYaw',
-          blockType: 'command',
-          text: '精準原地轉向至 絕對航向 [YAW]° 最大速度 [RPM] 度/秒(deg/s)',
-          arguments: {
-            YAW: { type: 'number', defaultValue: 90 },
-            RPM: { type: 'number', defaultValue: 200 }
-          }
-        },
-        {
-          opcode: 'sbCarTurnByDeg',
-          blockType: 'command',
-          text: '精準原地旋轉 相對角度 [DEG]° 最大速度 [RPM] 度/秒(deg/s)',
-          arguments: {
+            MODE: { type: 'string', menu: 'SB_TURN_MODE', defaultValue: 'abs' },
             DEG: { type: 'number', defaultValue: 90 },
             RPM: { type: 'number', defaultValue: 200 }
           }
@@ -559,33 +575,17 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbCarStop',
           blockType: 'command',
-          text: '停止雙路編碼馬達',
+          text: '停止全部編碼馬達',
           sepafter: 36
         },
+        { func: 'noop', blockType: 'divlabel', text: '3. 航向與里程回授' },
         {
-          func: 'noop',
-          blockType: 'divlabel',
-          text: '3. 航向角與編碼器里程回授讀取'
-        },
-        {
-          opcode: 'sbCarGetFusedYaw',
+          opcode: 'sbCarGetMetric',
           blockType: 'reporter',
-          text: '目前融合航向角 Yaw (°)'
-        },
-        {
-          opcode: 'sbCarGetCompassYaw',
-          blockType: 'reporter',
-          text: '板載電子羅盤相對航向角 (°)'
-        },
-        {
-          opcode: 'sbCarGetEncYaw',
-          blockType: 'reporter',
-          text: '雙輪編碼器差速推算航向角 (°)'
-        },
-        {
-          opcode: 'sbCarGetDistCm',
-          blockType: 'reporter',
-          text: '目前已行駛距離 (cm)'
+          text: '取得小車數值 [METRIC]',
+          arguments: {
+            METRIC: { type: 'string', menu: 'SB_METRIC', defaultValue: 'fused_yaw' }
+          }
         }
       ],
       menus: {
@@ -599,15 +599,66 @@ class FutureSugarBoxCarExtension {
         SB_EM_PORT: {
           acceptReporters: true,
           items: [
-            { text: 'M1 / ID 1 (編碼馬達1)', value: '1' },
-            { text: 'M2 / ID 2 (編碼馬達2)', value: '2' }
+            { text: 'ID 1', value: '1' },
+            { text: 'ID 2', value: '2' },
+            { text: 'ID 3', value: '3' },
+            { text: 'ID 4', value: '4' },
+            { text: 'ID 5', value: '5' },
+            { text: 'ID 6', value: '6' },
+            { text: 'ID 7', value: '7' },
+            { text: 'ID 8', value: '8' }
           ]
         },
         SB_COMP_MODE: {
           acceptReporters: true,
           items: [
-            { text: '零飄移雙輪編碼器差速航向 (預設推薦)', value: '0' },
-            { text: '電子羅盤+雙編碼器抗干擾融合 (需先做磁場校準)', value: '1' }
+            { text: '零飄移編碼器差速 (推薦)', value: '0' },
+            { text: '羅盤+編碼器融合', value: '1' }
+          ]
+        },
+        SB_RESET: {
+          acceptReporters: true,
+          items: [
+            { text: '同時重置航向角(0°)與距離(0cm)', value: 'both' },
+            { text: '僅重置航向角基準為 0°', value: 'heading' },
+            { text: '僅重置行駛距離為 0 cm', value: 'encoders' }
+          ]
+        },
+        SB_MOVE_DIR: {
+          acceptReporters: true,
+          items: [
+            { text: '前進 (0°)', value: '0' },
+            { text: '後退 (180°)', value: '180' },
+            { text: '右平移 (麥輪 90°)', value: '90' },
+            { text: '左平移 (麥輪 -90°)', value: '-90' },
+            { text: '右前斜移 (麥輪 45°)', value: '45' },
+            { text: '左前斜移 (麥輪 -45°)', value: '-45' },
+            { text: '右後斜移 (麥輪 135°)', value: '135' },
+            { text: '左後斜移 (麥輪 -135°)', value: '-135' }
+          ]
+        },
+        SB_MOVE_UNIT: {
+          acceptReporters: true,
+          items: [
+            { text: 'cm (距離)', value: 'cm' },
+            { text: '秒 (時間)', value: 'sec' }
+          ]
+        },
+        SB_TURN_MODE: {
+          acceptReporters: true,
+          items: [
+            { text: '至絕對航向角', value: 'abs' },
+            { text: '旋轉相對角度', value: 'rel' }
+          ]
+        },
+        SB_METRIC: {
+          acceptReporters: true,
+          items: [
+            { text: '融合航向角 Yaw (°)', value: 'fused_yaw' },
+            { text: '編碼器差速航向角 (°)', value: 'enc_yaw' },
+            { text: '電子羅盤相對航向角 (°)', value: 'comp_yaw' },
+            { text: '已行駛距離 (cm)', value: 'dist_cm' },
+            { text: '麥輪橫向平移距離 X (cm)', value: 'strafe_cm' }
           ]
         }
       }
@@ -617,41 +668,44 @@ class FutureSugarBoxCarExtension {
   sbCarInit(args) {
     return this._execRepl(
       `_kb_sb_car.sb_init(${Number((args && args.L_PORT) || 1)}, ${Number((args && args.L_DIR) || -1)}, ${Number((args && args.R_PORT) || 2)}, ${Number((args && args.R_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.6)}, ${Number((args && args.AXLE_CM) || 14.2)}, ${Number((args && args.COMP) ?? 0)}, ${Number((args && args.TURN_GAIN) || 1.0)})`,
-      false,
-      4000
+      false, 4000
     );
   }
-  sbCarResetHeading() { return this._execRepl('_kb_sb_car.sb_reset_heading()'); }
-  sbCarResetEncoders() { return this._execRepl('_kb_sb_car.sb_reset_encoders()'); }
+  sbMecanumInit(args) {
+    return this._execRepl(
+      `_kb_sb_car.sb_mec_init(${Number((args && args.FL) || 1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.L_DIR) || -1)}, ${Number((args && args.R_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.COMP) ?? 0)}, ${Number((args && args.TURN_GAIN) || 1.0)})`,
+      false, 4500
+    );
+  }
+  sbCarReset(args) { return this._execRepl(`_kb_sb_car.sb_reset(${this._pyQuote((args && args.ACTION) || 'both')})`); }
   sbCarSetPid(args) {
     return this._execRepl(
       `_kb_sb_car.sb_set_pid(${Number((args && args.KP_YAW) || 6.0)}, ${Number((args && args.KI_YAW) || 0.08)}, ${Number((args && args.KD_YAW) || 1.5)}, ${Number((args && args.KP_ENC) || 2.2)}, ${Number((args && args.TURN_GAIN) || 1.0)})`
     );
   }
-  sbCarMoveCm(args) {
-    const cm = Number((args && args.CM) || 20);
+  sbCarMove(args) {
+    const val = Number((args && args.VAL) || 20);
+    const unit = String((args && args.UNIT) || 'cm');
     const dps = Math.max(20, Math.abs(Number((args && args.RPM) || 240)));
-    const estMs = Math.ceil((Math.abs(cm) / ((dps / 360) * 20.7)) * 1000) + 3500;
-    return this._execRepl(`_kb_sb_car.sb_move_cm(${Number((args && args.YAW) || 0)}, ${cm}, ${dps})`, false, estMs);
+    const estMs = unit === 'sec'
+      ? Math.ceil(Math.abs(val) * 1000) + 3000
+      : Math.ceil((Math.abs(val) / ((dps / 360) * 18.8)) * 1000) + 3500;
+    return this._execRepl(
+      `_kb_sb_car.sb_move(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
+      false, estMs
+    );
   }
-  sbCarMoveSec(args) {
-    const sec = Number((args && args.SEC) || 2);
-    return this._execRepl(`_kb_sb_car.sb_move_sec(${Number((args && args.YAW) || 0)}, ${sec}, ${Number((args && args.RPM) || 240)})`, false, Math.ceil(sec * 1000) + 3000);
+  sbCarStep(args) {
+    return this._execRepl(`_kb_sb_car.sb_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${Number((args && args.RPM) || 240)})`);
   }
-  sbCarStraightStep(args) {
-    return this._execRepl(`_kb_sb_car.sb_straight_step(${Number((args && args.RPM) || 240)}, ${Number((args && args.YAW) || 0)})`);
-  }
-  sbCarTurnToYaw(args) {
-    return this._execRepl(`_kb_sb_car.sb_turn_to_yaw(${Number((args && args.YAW) || 90)}, ${Number((args && args.RPM) || 200)})`, false, 6000);
-  }
-  sbCarTurnByDeg(args) {
-    return this._execRepl(`_kb_sb_car.sb_turn_by_deg(${Number((args && args.DEG) || 90)}, ${Number((args && args.RPM) || 200)})`, false, 6000);
+  sbCarTurn(args) {
+    return this._execRepl(
+      `_kb_sb_car.sb_turn(${this._pyQuote((args && args.MODE) || 'abs')}, ${Number((args && args.DEG) || 90)}, ${Number((args && args.RPM) || 200)})`,
+      false, 6500
+    );
   }
   sbCarStop() { return this._execRepl('_kb_sb_car.sb_stop()'); }
-  sbCarGetFusedYaw() { return this._execRepl('_kb_sb_car.sb_get_fused_yaw(True)', true); }
-  sbCarGetCompassYaw() { return this._execRepl('_kb_sb_car.sb_get_compass_yaw()', true); }
-  sbCarGetEncYaw() { return this._execRepl('_kb_sb_car.sb_get_enc_yaw(True)', true); }
-  sbCarGetDistCm() { return this._execRepl('_kb_sb_car.sb_get_dist_cm(True)', true); }
+  sbCarGetMetric(args) { return this._execRepl(`_kb_sb_car.sb_get_metric(${this._pyQuote((args && args.METRIC) || 'fused_yaw')})`, true); }
 }
 
 module.exports = FutureSugarBoxCarExtension;
