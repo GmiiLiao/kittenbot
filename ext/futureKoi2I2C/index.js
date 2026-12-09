@@ -12,9 +12,9 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
-  " _v=16",
+  " _v=17",
   " def __init__(s):",
-  "  s.u=None;s.tx=32;s.rx=33;s.mode=-1;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
+  "  s.u=None;s.tx=32;s.rx=33;s.mode=-1;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ip='';s.mtop='';s.mmsg='';s.ut=0;s.buf=''"
 ];
 const MPY_FOOTER = ["_kb_koi2=_KBKoi2I2C()"];
 const MPY_METHODS = {
@@ -95,6 +95,11 @@ const MPY_METHODS = {
     "        elif b==2:s.bb=1",
     "        elif b==3:s.bab=1",
     "       elif k=='K50' and len(c)>=3:s.ci=_i(c[1]);s.cc=float(c[2]);s.ut=time.ticks_ms()",
+    "       elif k=='K54' and len(c)>=2:s.ip=c[1]",
+    "       elif k=='K55' and len(c)>=2:",
+    "        if len(c)>=3:s.mtop=c[1];s.mmsg=' '.join(c[2:])",
+    "        else:s.mmsg=c[1]",
+    "        s.ut=time.ticks_ms()",
     "   if s.ut and time.ticks_diff(time.ticks_ms(),s.ut)>1500:s._rst()",
     "  except Exception:pass"
   ]},
@@ -191,8 +196,11 @@ const MPY_METHODS = {
   ]},
   get_res: { deps: ['update', 'get_ver'], code: [
     " def get_res(s,fld):",
-    "  f=str(fld)",
+    "  import time;f=str(fld)",
     "  if f=='ver':return s.get_ver()",
+    "  if f=='ip':",
+    "   if not s.ip:s._w('K54');time.sleep_ms(260)",
+    "   s.update(150);return s.ip",
     "  s.update(120)",
     "  if f=='str':return s.txt",
     "  if f=='num':return s.num",
@@ -202,6 +210,8 @@ const MPY_METHODS = {
     "   return round((5.0-x)/5.0*100.0,1)",
     "  if f=='cls_idx':return s.ci",
     "  if f=='cls_conf':return int(s.cc*100) if s.cc>=0 else -1",
+    "  if f=='mmsg':return s.mmsg",
+    "  if f=='mtop':return s.mtop",
     "  return ''"
   ]},
   get_face: { deps: ['update'], code: [
@@ -249,6 +259,25 @@ const MPY_METHODS = {
     "  elif a=='save_sd':s._w('K43 %s'%_p('/sd/'));time.sleep_ms(250)",
     "  elif a=='load_sd':s._w('K44 %s'%_p('/sd/'));time.sleep_ms(250)",
     "  elif a=='reset':s._w('K45');time.sleep_ms(150)"
+  ]},
+  wifi_conn: { deps: ['_w'], code: [
+    " def wifi_conn(s,ssid,pwd):",
+    "  import time;s._w('K50 %s %s'%(str(ssid).strip(),str(pwd).strip()));time.sleep_ms(300)"
+  ]},
+  mqtt_conn: { deps: ['_w'], code: [
+    " def mqtt_conn(s,host,cid,port=1883,usr='',pwd=''):",
+    "  import time;u=str(usr).strip();p=str(pwd).strip()",
+    "  if u:s._w('K51 %s %s %d %s %s'%(str(host).strip(),str(cid).strip(),int(port),u,p))",
+    "  else:s._w('K51 %s %s %d'%(str(host).strip(),str(cid).strip(),int(port)))",
+    "  time.sleep_ms(300)"
+  ]},
+  mqtt_act: { deps: ['_w', 'update'], code: [
+    " def mqtt_act(s,act,topic='',msg=''):",
+    "  import time;a=str(act);t=str(topic).strip();m=str(msg)",
+    "  if a=='pub':s._w('K53 %s %s'%(t,m));time.sleep_ms(120)",
+    "  elif a=='sub':s._w('K52 %s'%t);time.sleep_ms(150)",
+    "  elif a=='read':s._w('K55 %s'%t);time.sleep_ms(220);s.update(180)",
+    "  elif a=='ip':s._w('K54');time.sleep_ms(220);s.update(180)"
   ]},
   send_raw: { deps: ['_w', 'update'], code: [
     " def send_raw(s,cmd):",
@@ -392,7 +421,7 @@ class FutureKoi2I2CExtension {
 
     const menus = [
       'KOI_PORT', 'KOI_MODEL', 'KOI_CAM', 'KOI_MEDIA', 'KOI_COORD',
-      'KOI_RES', 'KOI_FACE', 'KOI_COND', 'KOI_CL', 'KOI_CLS'
+      'KOI_RES', 'KOI_FACE', 'KOI_COND', 'KOI_CL', 'KOI_CLS', 'KOI_MQTT'
     ];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
@@ -437,6 +466,9 @@ class FutureKoi2I2CExtension {
 
     regCmd('koiColorLineAction', ['cl_act'], (g, b) => `_kb_koi2.cl_act(${this._getStrArg(g, b, 'ACTION', 'blob_cal')})`);
     regCmd('koiClassifierCmd', ['cls_cmd'], (g, b) => `_kb_koi2.cls_cmd(${this._getStrArg(g, b, 'ACTION', 'add')}, ${this._getStrArg(g, b, 'TAG', 'tag1')})`);
+    regCmd('koiWifiConnect', ['wifi_conn'], (g, b) => `_kb_koi2.wifi_conn(${this._getStrArg(g, b, 'SSID', 'WiFi')}, ${this._getStrArg(g, b, 'PWD', '12345678')})`);
+    regCmd('koiMqttConnect', ['mqtt_conn'], (g, b) => `_kb_koi2.mqtt_conn(${this._getStrArg(g, b, 'HOST', 'iot.kittenbot.cn')}, ${this._getStrArg(g, b, 'CID', 'koi2_01')}, ${this._getNumArg(g, b, 'PORT', 1883)}, ${this._getStrArg(g, b, 'USER', '')}, ${this._getStrArg(g, b, 'PWD', '')})`);
+    regCmd('koiMqttAction', ['mqtt_act'], (g, b) => `_kb_koi2.mqtt_act(${this._getStrArg(g, b, 'ACTION', 'pub')}, ${this._getStrArg(g, b, 'TOPIC', '/test')}, ${this._getStrArg(g, b, 'MSG', 'hello')})`);
     regCmd('koiSendRaw', ['send_raw'], (g, b) => `_kb_koi2.send_raw(${this._getStrArg(g, b, 'CMD', 'K0')})`);
   }
 
@@ -474,7 +506,7 @@ class FutureKoi2I2CExtension {
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==16)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==17)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -617,6 +649,39 @@ class FutureKoi2I2CExtension {
           arguments: {
             ACTION: { type: 'string', menu: 'KOI_CLS', defaultValue: 'add' },
             TAG: { type: 'string', defaultValue: 'A' }
+          },
+          sepafter: 36
+        },
+        { func: 'noop', blockType: 'divlabel', text: '4. Wi-Fi 與 IoT (MQTT)' },
+        {
+          opcode: 'koiWifiConnect',
+          blockType: 'command',
+          text: 'KOI2 連接 Wi-Fi 名稱 [SSID] 密碼 [PWD]',
+          arguments: {
+            SSID: { type: 'string', defaultValue: 'WiFi' },
+            PWD: { type: 'string', defaultValue: '12345678' }
+          }
+        },
+        {
+          opcode: 'koiMqttConnect',
+          blockType: 'command',
+          text: 'KOI2 連接 MQTT 主機 [HOST] ID [CID] 埠 [PORT] 帳號 [USER] 密碼 [PWD]',
+          arguments: {
+            HOST: { type: 'string', defaultValue: 'iot.kittenbot.cn' },
+            CID: { type: 'string', defaultValue: 'koi2_01' },
+            PORT: { type: 'number', defaultValue: 1883 },
+            USER: { type: 'string', defaultValue: '' },
+            PWD: { type: 'string', defaultValue: '' }
+          }
+        },
+        {
+          opcode: 'koiMqttAction',
+          blockType: 'command',
+          text: 'KOI2 IoT [ACTION] 主題 [TOPIC] 訊息 [MSG]',
+          arguments: {
+            ACTION: { type: 'string', menu: 'KOI_MQTT', defaultValue: 'pub' },
+            TOPIC: { type: 'string', defaultValue: '/test' },
+            MSG: { type: 'string', defaultValue: 'hello' }
           }
         },
         {
@@ -705,6 +770,9 @@ class FutureKoi2I2CExtension {
             { text: '相似度 / 信心度 (%)', value: 'conf' },
             { text: 'KModel 分類索引', value: 'cls_idx' },
             { text: 'KModel 分類信心度 (%)', value: 'cls_conf' },
+            { text: 'Wi-Fi IP 位址', value: 'ip' },
+            { text: 'MQTT 收到訊息', value: 'mmsg' },
+            { text: 'MQTT 收到主題', value: 'mtop' },
             { text: 'KOI2 韌體版本', value: 'ver' }
           ]
         },
@@ -766,6 +834,15 @@ class FutureKoi2I2CExtension {
             { text: '載入模型 (SD卡)', value: 'load_sd' },
             { text: '重置分類器', value: 'reset' }
           ]
+        },
+        KOI_MQTT: {
+          acceptReporters: true,
+          items: [
+            { text: 'MQTT 發布訊息', value: 'pub' },
+            { text: 'MQTT 訂閱主題', value: 'sub' },
+            { text: 'MQTT 讀取主題訊息', value: 'read' },
+            { text: '螢幕顯示 Wi-Fi IP', value: 'ip' }
+          ]
         }
       }
     };
@@ -797,6 +874,21 @@ class FutureKoi2I2CExtension {
   koiColorLineAction(args) { return this._execRepl(`_kb_koi2.cl_act(${this._pyQuote((args && args.ACTION) || 'blob_cal')})`, false, 4000); }
   koiClassifierCmd(args) {
     return this._execRepl(`_kb_koi2.cls_cmd(${this._pyQuote((args && args.ACTION) || 'add')}, ${this._pyQuote((args && args.TAG) || 'A')})`, false, 4000);
+  }
+  koiWifiConnect(args) {
+    return this._execRepl(`_kb_koi2.wifi_conn(${this._pyQuote((args && args.SSID) || '')}, ${this._pyQuote((args && args.PWD) || '')})`, false, 4000);
+  }
+  koiMqttConnect(args) {
+    return this._execRepl(
+      `_kb_koi2.mqtt_conn(${this._pyQuote((args && args.HOST) || 'iot.kittenbot.cn')}, ${this._pyQuote((args && args.CID) || 'koi2_01')}, ${Number((args && args.PORT) || 1883)}, ${this._pyQuote((args && args.USER) || '')}, ${this._pyQuote((args && args.PWD) || '')})`,
+      false, 4000
+    );
+  }
+  koiMqttAction(args) {
+    return this._execRepl(
+      `_kb_koi2.mqtt_act(${this._pyQuote((args && args.ACTION) || 'pub')}, ${this._pyQuote((args && args.TOPIC) || '/test')}, ${this._pyQuote((args && args.MSG) || '')})`,
+      false, 4000
+    );
   }
   koiSendRaw(args) { return this._execRepl(`_kb_koi2.send_raw(${this._pyQuote((args && args.CMD) || 'K0')})`); }
 }
