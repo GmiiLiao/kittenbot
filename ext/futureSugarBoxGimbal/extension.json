@@ -1,0 +1,19 @@
+{
+  "id": "futureSugarBoxGimbal",
+  "name": "方糖盒3軸穩定器",
+  "extensionId": "futureSugarBoxGimbal",
+  "version": "1.0.0",
+  "describe": "未來板+方糖盒 手持3軸編碼馬達穩定器 (ID 1~8、3軸獨立方向/軟限位/減速比、支援載台閉迴路與握把前饋模式、PF/Lock/POV/Free四大運鏡模式、8顆下拉積木＋離線MicroPython轉碼)",
+  "type": "scratch3",
+  "image": "icon.png",
+  "color1": "#2563EB",
+  "color2": "#1D4ED8",
+  "color3": "#1E40AF",
+  "tags": [
+    "device",
+    "sensor",
+    "actuator"
+  ],
+  "weights": 690,
+  "examples": []
+}

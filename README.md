@@ -138,3 +138,21 @@
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureSugarBoxArm/futureSugarBoxArm.zip
   ```
+
+---
+
+### 8. 方糖盒3軸穩定器 (`futureSugarBoxGimbal` v1.0.0 - 手持3軸編碼馬達穩定器 + PF/Lock/POV/Free 模式 + 軟限位保護)
+適用：原版未來板 (`ESP32`, `futureboard@kext`) + 方糖盒 (`SugarBox`) `P2/P12` 3 顆串列編碼馬達（支援 **ID 1~8 號**、Yaw/Roll/Pitch 獨立方向／減速比／軟限位保護、支援相機載台閉迴路與握把前饋補償兩種安裝方式、PF/Lock/POV/Free 四大穩定模式，共 **8 顆下拉積木**，支援線上互動與 MicroPython 按需精簡轉碼離線運行）。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/FutureBoard_SugarBox_3AxisGimbal_Plugin.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/FutureBoard_SugarBox_3AxisGimbal_Plugin.zip
+  ```
+- **可用網址 C (子目錄路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureSugarBoxGimbal/futureSugarBoxGimbal.zip
+  ```
