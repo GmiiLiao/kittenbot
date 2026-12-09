@@ -13,7 +13,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
-  " _v=13",
+  " _v=14",
   " def __init__(s):",
   "  s.u=None;s.tx=32;s.rx=33;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
@@ -57,38 +57,47 @@ const MPY_METHODS = {
     "  s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ci=-1;s.cc=-1.0;s.conf=-1"
   ]},
   update: { deps: ['init', '_rst'], code: [
-    " def update(s):",
+    " def update(s,wait_ms=0):",
     "  import time",
     "  if s.u is None:s.init()",
+    "  def _i(v,d=-1):",
+    "   try:return int(float(v))",
+    "   except Exception:return d",
     "  try:",
-    "   if time.ticks_diff(time.ticks_ms(),s.ut)>1200:s._rst()",
+    "   if wait_ms>0 and not s.u.any():",
+    "    t0=time.ticks_ms()",
+    "    while not s.u.any() and time.ticks_diff(time.ticks_ms(),t0)<wait_ms:time.sleep_ms(15)",
     "   if s.u.any():",
     "    raw=s.u.read()",
-    "    if not raw:return",
-    "    try:s.buf+=raw.decode()",
-    "    except Exception:s.buf+=''.join(chr(b) for b in raw if 9<=b<127)",
-    "    if len(s.buf)>512:s.buf=s.buf[-256:]",
-    "    if '\\n' not in s.buf:return",
-    "    lines=s.buf.split('\\n');s.buf=lines[-1]",
-    "    for ln in lines[:-1]:",
-    "     ln=ln.strip()",
-    "     if not ln or ln[0]!='K':continue",
-    "     s.ut=time.ticks_ms();c=ln.split(' ');k=c[0]",
-    "     if k=='K0' and len(c)>=2:s.ver=' '.join(c[1:])",
-    "     elif k in ('K31','K83') and len(c)>=6:s.box=[int(x) for x in c[1:5]];s.num=int(c[5])",
-    "     elif k=='K86' and len(c)>=7:s.box=[int(x) for x in c[1:5]];s.num=int(c[5]);s.conf=int(c[6])",
-    "     elif k in ('K81','K82','K84','K20','K85') and len(c)>=6:s.box=[int(x) for x in c[1:5]];s.txt=c[5]",
-    "     elif k=='K42' and len(c)>=3:s.txt=c[1];s.num=float(c[2])",
-    "     elif k=='K15' and len(c)>=5:s.box=[int(x) for x in c[1:5]]",
-    "     elif k=='K19' and len(c)>=5:s.line=[int(x) for x in c[1:5]]",
-    "     elif k=='K65' and len(c)>=2:s.txt='-'.join(c[1:])",
-    "     elif k=='K34' and len(c)>=14:s.fa=[int(x) for x in c[1:14]];s.box=s.fa[:4]",
-    "     elif k=='K3' and len(c)>=2:",
-    "      b=int(c[1])",
-    "      if b==1:s.ba=1",
-    "      elif b==2:s.bb=1",
-    "      elif b==3:s.bab=1",
-    "     elif k=='K50' and len(c)>=3:s.ci=int(c[1]);s.cc=float(c[2])",
+    "    if raw:",
+    "     try:s.buf+=raw.decode()",
+    "     except Exception:s.buf+=''.join(chr(b) for b in raw if 9<=b<127)",
+    "     if len(s.buf)>1024:s.buf=s.buf[-512:]",
+    "     if '\\n' in s.buf:",
+    "      lines=s.buf.split('\\n');s.buf=lines[-1]",
+    "      for ln in lines[:-1]:",
+    "       ln=ln.strip()",
+    "       if not ln or ln[0]!='K':continue",
+    "       c=[x for x in ln.split(' ') if x];k=c[0]",
+    "       if k=='K0' and len(c)>=2:s.ver=' '.join(c[1:])",
+    "       elif k in ('K31','K83') and len(c)>=6:s.box=[_i(x) for x in c[1:5]];s.num=_i(c[5]);s.ut=time.ticks_ms()",
+    "       elif k=='K86' and len(c)>=7:s.box=[_i(x) for x in c[1:5]];s.num=_i(c[5]);s.conf=_i(c[6]);s.ut=time.ticks_ms()",
+    "       elif k in ('K81','K82','K84','K20','K85') and len(c)>=6:s.box=[_i(x) for x in c[1:5]];s.txt=c[5];s.ut=time.ticks_ms()",
+    "       elif k=='K42' and len(c)>=3:s.txt=c[1];s.num=float(c[2]);s.ut=time.ticks_ms()",
+    "       elif k=='K15' and len(c)>=5:s.box=[_i(x) for x in c[1:5]];s.ut=time.ticks_ms()",
+    "       elif k=='K19' and len(c)>=5:s.line=[_i(x) for x in c[1:5]];s.ut=time.ticks_ms()",
+    "       elif k=='K65' and len(c)>=2:s.txt='-'.join(c[1:]);s.ut=time.ticks_ms()",
+    "       elif k=='K34' and len(c)>=5:",
+    "        vals=[_i(x) for x in c[1:14]]",
+    "        while len(vals)<13:vals.append(-1)",
+    "        s.fa=vals;s.box=vals[:4];s.ut=time.ticks_ms()",
+    "       elif k=='K3' and len(c)>=2:",
+    "        b=_i(c[1],0)",
+    "        if b==1:s.ba=1",
+    "        elif b==2:s.bb=1",
+    "        elif b==3:s.bab=1",
+    "       elif k=='K50' and len(c)>=3:s.ci=_i(c[1]);s.cc=float(c[2]);s.ut=time.ticks_ms()",
+    "   if s.ut and time.ticks_diff(time.ticks_ms(),s.ut)>1500:s._rst()",
     "  except Exception:pass"
   ]},
   set_model: { deps: ['_w'], code: [
@@ -169,14 +178,18 @@ const MPY_METHODS = {
     "  return s.ver"
   ]},
   get_box: { deps: ['update'], code: [
-    " def get_box(s,idx):return s.box[int(idx)] if 0<=int(idx)<4 else -1"
+    " def get_box(s,idx):",
+    "  s.update(120)",
+    "  return s.box[int(idx)] if 0<=int(idx)<4 else -1"
   ]},
   get_line: { deps: ['update'], code: [
-    " def get_line(s,idx):return s.line[int(idx)] if 0<=int(idx)<4 else -1"
+    " def get_line(s,idx):",
+    "  s.update(120)",
+    "  return s.line[int(idx)] if 0<=int(idx)<4 else -1"
   ]},
   get_res: { deps: ['update'], code: [
     " def get_res(s,fld):",
-    "  f=str(fld)",
+    "  s.update(120);f=str(fld)",
     "  if f=='str':return s.txt",
     "  if f=='num':return s.num",
     "  if f=='conf':",
@@ -189,7 +202,7 @@ const MPY_METHODS = {
   ]},
   get_face: { deps: ['update'], code: [
     " def get_face(s,idx):",
-    "  i=int(idx)",
+    "  s.update(120);i=int(idx)",
     "  if i==13:return int(s.fa[8])-int(s.fa[9]) if s.fa[8]>=0 and s.fa[9]>=0 else -1",
     "  return s.fa[i] if 0<=i<len(s.fa) else -1"
   ]},
@@ -447,7 +460,7 @@ class FutureKoi2I2CExtension {
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==13)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==14)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -670,8 +683,8 @@ class FutureKoi2I2CExtension {
           items: [
             { text: '前置鏡頭 (0°)', value: 'dir_0' },
             { text: '後置鏡頭 (180°)', value: 'dir_2' },
-            { text: '旋轉 90° (直向)', value: 'dir_1' },
-            { text: '旋轉 270° (直向)', value: 'dir_3' },
+            { text: '旋轉 90° (僅預覽/不支援AI)', value: 'dir_1' },
+            { text: '旋轉 270° (僅預覽/不支援AI)', value: 'dir_3' },
             { text: '開啟畫面鏡像', value: 'mir_1' },
             { text: '關閉畫面鏡像', value: 'mir_0' }
           ]
