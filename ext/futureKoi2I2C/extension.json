@@ -1,9 +1,9 @@
 {
   "id": "futureKoi2I2C",
-  "name": "KOI2 (方糖盒I2C埠)",
+  "name": "KOI2 (P0/P1)",
   "extensionId": "futureKoi2I2C",
-  "version": "1.0.0",
-  "describe": "未來板 + 方糖盒 I2C 埠 (GPIO15/21) 直連 KOI2 AI 鏡頭互動控制與離線 MicroPython 按需精簡轉碼",
+  "version": "1.1.0",
+  "describe": "未來板 + 方糖盒 P0/P1 (GPIO32/33，保留原本 I2C 功能，自動偵測 TX/RX 並支援多組直連腳位) KOI2 互動控制與離線 MicroPython 按需精簡轉碼",
   "type": "scratch3",
   "image": "icon.png",
   "color1": "#E67E22",

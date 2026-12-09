@@ -1,33 +1,41 @@
-/* 未來板 (FutureBoard ESP32) + 方糖盒 I2C 埠 (GPIO15/21) 直連 KOI2 AI 鏡頭擴展插件
- * 經實機驗證 (FutureBoard ESP32-D0WD + SugarBox I2C 埠 + KOI2 v4.2.0-koi2)：
- *   方糖盒 I2C 埠實際連接未來板 GPIO 15 (SCL) 與 GPIO 21 (SDA)，
- *   透過 ESP32 硬體 UART1 映射 UART(1, 115200, tx=15, rx=21) 即可與 KOI2 雙向穩定通訊！
+/* 未來板 (FutureBoard ESP32) + 方糖盒 P0/P1 (GPIO32/33) 直連 KOI2 AI 鏡頭擴展插件 v1.1.0
+ * 預設使用 P0 (GPIO 32) 與 P1 (GPIO 33) 連接 KOI2，完整保留未來板與方糖盒原本的 I2C 功能 (GPIO 15/21)！
+ * （註：P3/P9/P14/P15/P16 屬 GD32 I2C 擴充腳位，硬體不支援 ESP32 UART）
  * 支援：
- *   1. 線上即時互動模式 (透過未來板 REPL 即時執行)
- *   2. 離線 MicroPython 按需精簡轉碼與下載至未來板獨立執行 (無需額外 koi2.py)
+ *   1. 預設 P0/P1（並內建雙向腳位 TX/RX 自動偵測），同時可下拉切換 P2/P12、P0/P8、P13/P12 或方糖盒 I2C 埠
+ *   2. 線上即時互動模式 (透過未來板 REPL 即時執行)
+ *   3. 離線 MicroPython 按需精簡轉碼與下載至未來板獨立執行 (無需額外 koi2.py)
  */
 const EXT_ID = 'futureKoi2I2C';
 
-const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#CA6F1E"/><rect x="20" y="28" width="88" height="68" rx="14" fill="#2C3E50" stroke="#F8C471" stroke-width="5"/><circle cx="64" cy="62" r="22" fill="#1B2631" stroke="#F39C12" stroke-width="5"/><circle cx="64" cy="62" r="10" fill="#5DADE2"/><circle cx="68" cy="57" r="3" fill="#FFFFFF"/><text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#FFF">KOI2 I2C</text></svg>';
+const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#CA6F1E"/><rect x="20" y="28" width="88" height="68" rx="14" fill="#2C3E50" stroke="#F8C471" stroke-width="5"/><circle cx="64" cy="62" r="22" fill="#1B2631" stroke="#F39C12" stroke-width="5"/><circle cx="64" cy="62" r="10" fill="#5DADE2"/><circle cx="68" cy="57" r="3" fill="#FFFFFF"/><text x="64" y="114" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="bold" fill="#FFF">KOI2 P0P1</text></svg>';
 const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
   " def __init__(s):",
-  "  s.u=None;s.tx=15;s.rx=21;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
+  "  s.u=None;s.tx=32;s.rx=33;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
 const MPY_FOOTER = ["_kb_koi2=_KBKoi2I2C()"];
 const MPY_METHODS = {
   init: { deps: [], code: [
-    " def init(s,tx=15,rx=21,uid=1):",
+    " def init(s,tx=32,rx=33,uid=1):",
     "  from machine import UART",
     "  import time",
-    "  s.tx=int(tx);s.rx=int(rx)",
-    "  if s.u is not None:",
-    "   try:s.u.deinit()",
-    "   except Exception:pass",
-    "  s.u=UART(int(uid),115200,tx=s.tx,rx=s.rx)",
-    "  time.sleep_ms(120)",
+    "  tx=int(tx);rx=int(rx);uid=int(uid)",
+    "  def _op(a,b):",
+    "   if s.u is not None:",
+    "    try:s.u.deinit()",
+    "    except Exception:pass",
+    "   s.u=UART(uid,115200,tx=a,rx=b);time.sleep_ms(100)",
+    "   if s.u.any():s.u.read()",
+    "  _op(tx,rx);s.tx=tx;s.rx=rx",
+    "  s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(140)",
+    "  r=s.u.read()",
+    "  if not r and rx not in (34,35,36,39):",
+    "   _op(rx,tx);s.u.write(b'\\r\\nK0\\r\\n');time.sleep_ms(140);r2=s.u.read()",
+    "   if r2:s.tx=rx;s.rx=tx",
+    "   else:_op(tx,rx)",
     "  if s.u.any():s.u.read()",
     "  s.ut=time.ticks_ms()"
   ]},
@@ -312,7 +320,7 @@ class FutureKoi2I2CExtension {
     this._hookedGens.add(gen);
 
     const menus = [
-      'KOI_MODEL', 'KOI_CAM', 'KOI_MEDIA', 'KOI_BTN', 'KOI_BOX',
+      'KOI_PORT', 'KOI_MODEL', 'KOI_CAM', 'KOI_MEDIA', 'KOI_BTN', 'KOI_BOX',
       'KOI_LINE', 'KOI_RES', 'KOI_FACE', 'KOI_COLOR', 'KOI_SCAN', 'KOI_CLS'
     ];
     menus.forEach((m) => {
@@ -339,7 +347,13 @@ class FutureKoi2I2CExtension {
       });
     };
 
-    regCmd('koiInit', ['init'], () => `_kb_koi2.init(15, 21, 1)`);
+    regCmd('koiInit', ['init'], (g, b) => {
+      const raw = this._getStrArg(g, b, 'PORT', '32,33').replace(/^["']|["']$/g, '');
+      const parts = raw.split(',');
+      const tx = Number(parts[0]) || 32;
+      const rx = Number(parts[1]) || 33;
+      return `_kb_koi2.init(${tx}, ${rx}, 1)`;
+    });
     regCmd('koiUpdate', ['update'], () => `_kb_koi2.update()`);
     regCmd('koiSetModel', ['set_model'], (g, b) => `_kb_koi2.set_model(${this._getNumArg(g, b, 'MODEL', 9)})`);
     regCmd('koiCamera', ['cam_cfg'], (g, b) => `_kb_koi2.cam_cfg(${this._getStrArg(g, b, 'ACTION', 'dir_0')})`);
@@ -431,7 +445,7 @@ class FutureKoi2I2CExtension {
   getInfo() {
     return {
       id: EXT_ID,
-      name: 'KOI2 (方糖盒I2C埠)',
+      name: 'KOI2 (P0/P1)',
       masterExt: 'futureboard@kext',
       color1: '#E67E22',
       color2: '#CA6F1E',
@@ -439,11 +453,14 @@ class FutureKoi2I2CExtension {
       menuIconURI,
       blockIconURI: menuIconURI,
       blocks: [
-        { func: 'noop', blockType: 'divlabel', text: '1. 初始化與鏡頭基本控制 (I2C埠 TX:15 RX:21)' },
+        { func: 'noop', blockType: 'divlabel', text: '1. 初始化與鏡頭基本控制 (預設 P0/P1，保留 I2C 功能)' },
         {
           opcode: 'koiInit',
           blockType: 'command',
-          text: '初始化 KOI2 (接方糖盒 I2C 埠)'
+          text: '初始化 KOI2 腳位 [PORT]',
+          arguments: {
+            PORT: { type: 'string', menu: 'KOI_PORT', defaultValue: '32,33' }
+          }
         },
         {
           opcode: 'koiUpdate',
@@ -580,6 +597,17 @@ class FutureKoi2I2CExtension {
         }
       ],
       menus: {
+        KOI_PORT: {
+          acceptReporters: true,
+          items: [
+            { text: 'P0/P1 (預設, GPIO32/33)', value: '32,33' },
+            { text: 'P1/P0 (GPIO33/32)', value: '33,32' },
+            { text: 'P2/P12 (原生UART, GPIO25/39)', value: '25,39' },
+            { text: 'P0/P8 (GPIO32/12)', value: '32,12' },
+            { text: 'P13/P12 (GPIO26/39)', value: '26,39' },
+            { text: '方糖盒I2C埠 (GPIO15/21)', value: '15,21' }
+          ]
+        },
         KOI_MODEL: {
           acceptReporters: true,
           items: [
@@ -699,7 +727,13 @@ class FutureKoi2I2CExtension {
     };
   }
 
-  koiInit() { return this._execRepl('_kb_koi2.init(15, 21, 1)', false, 2000); }
+  koiInit(args) {
+    const raw = String((args && args.PORT) || '32,33');
+    const parts = raw.split(',');
+    const tx = Number(parts[0]) || 32;
+    const rx = Number(parts[1]) || 33;
+    return this._execRepl(`_kb_koi2.init(${tx}, ${rx}, 1)`, false, 2500);
+  }
   koiUpdate() { return this._execRepl('_kb_koi2.update()', false, 1500); }
   koiSetModel(args) { return this._execRepl(`_kb_koi2.set_model(${Number((args && args.MODEL) ?? 9)})`, false, 2500); }
   koiCamera(args) { return this._execRepl(`_kb_koi2.cam_cfg(${this._pyQuote((args && args.ACTION) || 'dir_0')})`); }
