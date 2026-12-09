@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
-  " _v=15",
+  " _v=16",
   " def __init__(s):",
   "  s.u=None;s.tx=32;s.rx=33;s.mode=-1;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
@@ -104,7 +104,7 @@ const MPY_METHODS = {
     "  if m==9:s.num=0",
     "  elif m==4:s.num=-1",
     "  elif m==5:s.num=5",
-    "  time.sleep_ms(120);s._w('');time.sleep_ms(120);s._w('K97 %d'%m);time.sleep_ms(400)",
+    "  time.sleep_ms(120);s._w('');time.sleep_ms(120);s._w('K97 %d'%m);time.sleep_ms(750)",
     "  if s.dir is not None:s._w('K6 %d'%s.dir);time.sleep_ms(100)",
     "  if s.mir is not None:s._w('K7 %d'%s.mir);time.sleep_ms(100)"
   ]},
@@ -225,17 +225,16 @@ const MPY_METHODS = {
     "  if a.startswith('blob_'):",
     "   if s.mode!=16:s.set_model(16)",
     "   sub=a[5:]",
-    "   if sub=='cal':s._w('K16')",
-    "   else:s._w('K18 %d'%int(sub))",
+    "   if sub=='cal':s._w('K18 9');time.sleep_ms(180);s._w('K16');time.sleep_ms(200)",
+    "   else:s._w('K18 %d'%int(sub));time.sleep_ms(120)",
     "  elif a.startswith('line_'):",
     "   if s.mode!=32:s.set_model(32)",
     "   sub=a[5:]",
-    "   if sub=='cal':s._w('K16')",
-    "   else:s._w('K18 %d'%int(sub))",
+    "   if sub=='cal':s._w('K18 4');time.sleep_ms(180);s._w('K16');time.sleep_ms(200)",
+    "   else:s._w('K18 %d'%int(sub));time.sleep_ms(120)",
     "  elif a.startswith('scan_'):",
     "   if s.mode!=256:s.set_model(256)",
-    "   s._w('K21 %d'%int(a[5:]))",
-    "  time.sleep_ms(120)"
+    "   s._w('K21 %d'%int(a[5:]));time.sleep_ms(120)"
   ]},
   cls_cmd: { deps: ['set_model', '_w', 'update'], code: [
     " def cls_cmd(s,act,tag=''):",
@@ -475,7 +474,7 @@ class FutureKoi2I2CExtension {
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==15)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==16)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
