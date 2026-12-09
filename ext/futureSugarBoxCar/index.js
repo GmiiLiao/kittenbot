@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=21",
+  " _v=22",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -51,8 +51,8 @@ const MPY_METHODS = {
     "  s._init_hw([l_port,r_port],[l_dir,r_dir],wheel_cm,axle_cm,use_comp,turn_gain,False)"
   ]},
   sb_mec_init: { deps: ['_init_hw'], code: [
-    " def sb_mec_init(s,fl=1,fr=2,rl=3,rr=4,l_dir=-1,r_dir=1,wheel_cm=6.0,axle_cm=16.0,use_comp=0,turn_gain=1.0):",
-    "  s._init_hw([fl,fr,rl,rr],[l_dir,r_dir,l_dir,r_dir],wheel_cm,axle_cm,use_comp,turn_gain,True)"
+    " def sb_mec_init(s,fl=1,fl_dir=-1,fr=2,fr_dir=1,rl=3,rl_dir=-1,rr=4,rr_dir=1,wheel_cm=6.0,axle_cm=16.0,use_comp=0,turn_gain=1.0):",
+    "  s._init_hw([fl,fr,rl,rr],[fl_dir,fr_dir,rl_dir,rr_dir],wheel_cm,axle_cm,use_comp,turn_gain,True)"
   ]},
   sb_set_pid: { deps: [], code: [
     " def sb_set_pid(s,kp_yaw,ki_yaw,kd_yaw,kp_enc,turn_gain=None):",
@@ -397,7 +397,7 @@ class FutureSugarBoxCarExtension {
     };
 
     regCmd('sbCarInit', ['sb_init'], (g, b) => `_kb_sb_car.sb_init(${this._getNumArg(g, b, 'L_PORT', 1)}, ${this._getNumArg(g, b, 'L_DIR', -1)}, ${this._getNumArg(g, b, 'R_PORT', 2)}, ${this._getNumArg(g, b, 'R_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.6)}, ${this._getNumArg(g, b, 'AXLE_CM', 14.2)}, ${this._getNumArg(g, b, 'COMP', 0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
-    regCmd('sbMecanumInit', ['sb_mec_init'], (g, b) => `_kb_sb_car.sb_mec_init(${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'L_DIR', -1)}, ${this._getNumArg(g, b, 'R_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'COMP', 0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
+    regCmd('sbMecanumInit', ['sb_mec_init'], (g, b) => `_kb_sb_car.sb_mec_init(${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FL_DIR', -1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'FR_DIR', 1)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RL_DIR', -1)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'RR_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'COMP', 0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
     regCmd('sbCarReset', ['sb_reset'], (g, b) => `_kb_sb_car.sb_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
     regCmd('sbCarSetPid', ['sb_set_pid'], (g, b) => `_kb_sb_car.sb_set_pid(${this._getNumArg(g, b, 'KP_YAW', 6.0)}, ${this._getNumArg(g, b, 'KI_YAW', 0.08)}, ${this._getNumArg(g, b, 'KD_YAW', 1.5)}, ${this._getNumArg(g, b, 'KP_ENC', 2.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
 
@@ -443,7 +443,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==21)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==22)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -507,14 +507,16 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbMecanumInit',
           blockType: 'command',
-          text: '初始化 四輪麥輪車 左前[FL] 右前[FR] 左後[RL] 右後[RR] 左側[L_DIR] 右側[R_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
+          text: '初始化 四輪麥輪車 左前[FL]([FL_DIR]) 右前[FR]([FR_DIR]) 左後[RL]([RL_DIR]) 右後[RR]([RR_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
           arguments: {
             FL: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '1' },
+            FL_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
             FR: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '2' },
+            FR_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
             RL: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '3' },
+            RL_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
             RR: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '4' },
-            L_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
-            R_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
+            RR_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
             WHEEL_CM: { type: 'number', defaultValue: 6.0 },
             AXLE_CM: { type: 'number', defaultValue: 16.0 },
             TURN_GAIN: { type: 'number', defaultValue: 1.0 },
@@ -678,7 +680,7 @@ class FutureSugarBoxCarExtension {
   }
   sbMecanumInit(args) {
     return this._execRepl(
-      `_kb_sb_car.sb_mec_init(${Number((args && args.FL) || 1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.L_DIR) || -1)}, ${Number((args && args.R_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.COMP) ?? 0)}, ${Number((args && args.TURN_GAIN) || 1.0)})`,
+      `_kb_sb_car.sb_mec_init(${Number((args && args.FL) || 1)}, ${Number((args && args.FL_DIR) || -1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.FR_DIR) || 1)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RL_DIR) || -1)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.RR_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.COMP) ?? 0)}, ${Number((args && args.TURN_GAIN) || 1.0)})`,
       false, 4500
     );
   }

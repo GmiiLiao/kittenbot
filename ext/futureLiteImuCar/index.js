@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=20",
+  " _v=21",
   " def __init__(s):",
   "  s.imu=s.motor=s.pca=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -133,8 +133,8 @@ const MPY_METHODS = {
     "  s._init_hw(uart_port,[left_id,right_id],[left_dir,right_dir],wheel_cm,axle_cm,turn_gain,yaw_sign,mode,False)"
   ]},
   init_mec: { deps: ['_init_hw'], code: [
-    " def init_mec(s,uart_port='uart0',fl=1,fr=2,rl=3,rr=4,left_dir=-1,right_dir=1,wheel_cm=6.0,axle_cm=16.0,turn_gain=1.0,yaw_sign=1.0,mode=0):",
-    "  s._init_hw(uart_port,[fl,fr,rl,rr],[left_dir,right_dir,left_dir,right_dir],wheel_cm,axle_cm,turn_gain,yaw_sign,mode,True)"
+    " def init_mec(s,uart_port='uart0',fl=1,fl_dir=-1,fr=2,fr_dir=1,rl=3,rl_dir=-1,rr=4,rr_dir=1,wheel_cm=6.0,axle_cm=16.0,turn_gain=1.0,yaw_sign=1.0,mode=0):",
+    "  s._init_hw(uart_port,[fl,fr,rl,rr],[fl_dir,fr_dir,rl_dir,rr_dir],wheel_cm,axle_cm,turn_gain,yaw_sign,mode,True)"
   ]},
   set_pid: { deps: [], code: [
     " def set_pid(s,kp,ki,kd,turn_gain=None):",
@@ -435,7 +435,7 @@ class FutureLiteImuCarExtension {
     };
 
     regCmd('carInit', ['init_car'], (g, b) => `_kb_lite_car.init_car(${this._getStrArg(g, b, 'UART', 'uart0')}, ${this._getNumArg(g, b, 'LEFT_ID', 1)}, ${this._getNumArg(g, b, 'LEFT_DIR', -1)}, ${this._getNumArg(g, b, 'RIGHT_ID', 2)}, ${this._getNumArg(g, b, 'RIGHT_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.6)}, ${this._getNumArg(g, b, 'AXLE_CM', 14.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)}, ${this._getNumArg(g, b, 'YAW_SIGN', 1)}, ${this._getNumArg(g, b, 'MODE', 0)})`);
-    regCmd('mecInit', ['init_mec'], (g, b) => `_kb_lite_car.init_mec(${this._getStrArg(g, b, 'UART', 'uart0')}, ${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'LEFT_DIR', -1)}, ${this._getNumArg(g, b, 'RIGHT_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)}, ${this._getNumArg(g, b, 'YAW_SIGN', 1)}, ${this._getNumArg(g, b, 'MODE', 0)})`);
+    regCmd('mecInit', ['init_mec'], (g, b) => `_kb_lite_car.init_mec(${this._getStrArg(g, b, 'UART', 'uart0')}, ${this._getNumArg(g, b, 'FL', 1)}, ${this._getNumArg(g, b, 'FL_DIR', -1)}, ${this._getNumArg(g, b, 'FR', 2)}, ${this._getNumArg(g, b, 'FR_DIR', 1)}, ${this._getNumArg(g, b, 'RL', 3)}, ${this._getNumArg(g, b, 'RL_DIR', -1)}, ${this._getNumArg(g, b, 'RR', 4)}, ${this._getNumArg(g, b, 'RR_DIR', 1)}, ${this._getNumArg(g, b, 'WHEEL_CM', 6.0)}, ${this._getNumArg(g, b, 'AXLE_CM', 16.0)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)}, ${this._getNumArg(g, b, 'YAW_SIGN', 1)}, ${this._getNumArg(g, b, 'MODE', 0)})`);
     regCmd('carReset', ['car_reset'], (g, b) => `_kb_lite_car.car_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
     regCmd('carSetPid', ['set_pid'], (g, b) => `_kb_lite_car.set_pid(${this._getNumArg(g, b, 'KP', 8.0)}, ${this._getNumArg(g, b, 'KI', 0.05)}, ${this._getNumArg(g, b, 'KD', 1.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
 
@@ -482,7 +482,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==20)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==21)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -548,15 +548,17 @@ class FutureLiteImuCarExtension {
         {
           opcode: 'mecInit',
           blockType: 'command',
-          text: '初始化 四輪麥輪車 串口[UART] 左前[FL] 右前[FR] 左後[RL] 右後[RR] 左側[LEFT_DIR] 右側[RIGHT_DIR] 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 極性[YAW_SIGN] 模式[MODE]',
+          text: '初始化 四輪麥輪車 串口[UART] 左前[FL]([FL_DIR]) 右前[FR]([FR_DIR]) 左後[RL]([RL_DIR]) 右後[RR]([RR_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 極性[YAW_SIGN] 模式[MODE]',
           arguments: {
             UART: { type: 'string', menu: 'UART_PORT', defaultValue: 'uart0' },
             FL: { type: 'string', menu: 'MOTOR_ID', defaultValue: '1' },
+            FL_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
             FR: { type: 'string', menu: 'MOTOR_ID', defaultValue: '2' },
+            FR_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
             RL: { type: 'string', menu: 'MOTOR_ID', defaultValue: '3' },
+            RL_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
             RR: { type: 'string', menu: 'MOTOR_ID', defaultValue: '4' },
-            LEFT_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
-            RIGHT_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
+            RR_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '1' },
             WHEEL_CM: { type: 'number', defaultValue: 6.0 },
             AXLE_CM: { type: 'number', defaultValue: 16.0 },
             TURN_GAIN: { type: 'number', defaultValue: 1.0 },
@@ -764,7 +766,7 @@ class FutureLiteImuCarExtension {
   }
   mecInit(args) {
     return this._execRepl(
-      `_kb_lite_car.init_mec(${this._pyQuote((args && args.UART) || 'uart0')}, ${Number((args && args.FL) || 1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.LEFT_DIR) || -1)}, ${Number((args && args.RIGHT_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.TURN_GAIN) || 1.0)}, ${Number((args && args.YAW_SIGN) || 1)}, ${Number((args && args.MODE) ?? 0)})`,
+      `_kb_lite_car.init_mec(${this._pyQuote((args && args.UART) || 'uart0')}, ${Number((args && args.FL) || 1)}, ${Number((args && args.FL_DIR) || -1)}, ${Number((args && args.FR) || 2)}, ${Number((args && args.FR_DIR) || 1)}, ${Number((args && args.RL) || 3)}, ${Number((args && args.RL_DIR) || -1)}, ${Number((args && args.RR) || 4)}, ${Number((args && args.RR_DIR) || 1)}, ${Number((args && args.WHEEL_CM) || 6.0)}, ${Number((args && args.AXLE_CM) || 16.0)}, ${Number((args && args.TURN_GAIN) || 1.0)}, ${Number((args && args.YAW_SIGN) || 1)}, ${Number((args && args.MODE) ?? 0)})`,
       false, 5000
     );
   }
