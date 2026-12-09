@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=22",
+  " _v=23",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -160,9 +160,11 @@ const MPY_METHODS = {
     "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(6)",
     "  elif s.ml is not None:s.ml.stop();s.mr.stop()"
   ]},
-  sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels', '_w'], code: [
+  sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels', 'sb_stop', '_w'], code: [
     " def sb_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
-    "  import math;s._upd()",
+    "  import math",
+    "  if float(speed_dps)==0:s.sb_stop();return",
+    "  s._upd()",
     "  ey=s._w(float(target_yaw)-s.sb_get_fused_yaw(False));s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
     "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
     "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
@@ -443,7 +445,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==22)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==23)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -691,9 +693,11 @@ class FutureSugarBoxCarExtension {
     );
   }
   sbCarMove(args) {
-    const val = Number((args && args.VAL) || 20);
+    const val = (args && args.VAL !== undefined && args.VAL !== '') ? Number(args.VAL) : 20;
     const unit = String((args && args.UNIT) || 'cm');
-    const dps = Math.max(20, Math.abs(Number((args && args.RPM) || 240)));
+    const rawRpm = (args && args.RPM !== undefined && args.RPM !== '') ? Number(args.RPM) : 240;
+    if (rawRpm === 0 || val === 0) return this._execRepl('_kb_sb_car.sb_stop()');
+    const dps = Math.max(20, Math.abs(rawRpm));
     const estMs = unit === 'sec'
       ? Math.ceil(Math.abs(val) * 1000) + 3000
       : Math.ceil((Math.abs(val) / ((dps / 360) * 18.8)) * 1000) + 3500;
@@ -703,7 +707,9 @@ class FutureSugarBoxCarExtension {
     );
   }
   sbCarStep(args) {
-    return this._execRepl(`_kb_sb_car.sb_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${Number((args && args.RPM) || 240)})`);
+    const rpm = (args && args.RPM !== undefined && args.RPM !== '') ? Number(args.RPM) : 240;
+    if (rpm === 0) return this._execRepl('_kb_sb_car.sb_stop()');
+    return this._execRepl(`_kb_sb_car.sb_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${rpm})`);
   }
   sbCarTurn(args) {
     return this._execRepl(

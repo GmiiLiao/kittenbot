@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=22",
+  " _v=23",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -158,9 +158,10 @@ const MPY_METHODS = {
     "  import time",
     "  for mid in s.ids:s.motor.set_speed(mid,0,0);time.sleep_ms(5)"
   ]},
-  car_step: { deps: ['_upd', 'get_yaw', '_set_wheels', '_w'], code: [
+  car_step: { deps: ['_upd', 'get_yaw', '_set_wheels', 'stop_car', '_w'], code: [
     " def car_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
     "  import math",
+    "  if float(speed_dps)==0:s.stop_car();return",
     "  if s.md!=0:s._upd()",
     "  er=s._w(float(target_yaw)-s.get_yaw(False));s.iy=max(-150.0,min(150.0,s.iy+er));dr=er-s.le;s.le=er",
     "  c=s.kp*er+s.ki*s.iy+s.kd*dr;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
@@ -448,7 +449,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==22)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==23)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -722,9 +723,11 @@ class FutureLiteImuCarExtension {
     );
   }
   carMove(args) {
-    const val = Number((args && args.VAL) || 20);
+    const val = (args && args.VAL !== undefined && args.VAL !== '') ? Number(args.VAL) : 20;
     const unit = String((args && args.UNIT) || 'cm');
-    const dps = Math.max(20, Math.abs(Number((args && args.SPEED) || 240)));
+    const rawSpd = (args && args.SPEED !== undefined && args.SPEED !== '') ? Number(args.SPEED) : 240;
+    if (rawSpd === 0 || val === 0) return this._execRepl('_kb_lite_car.stop_car()');
+    const dps = Math.max(20, Math.abs(rawSpd));
     let estMs = 6000;
     if (unit === 'sec') estMs = Math.ceil(Math.abs(val) * 1000) + 3000;
     else if (unit === 'ms') estMs = Math.ceil(Math.abs(val)) + 3000;
@@ -735,7 +738,9 @@ class FutureLiteImuCarExtension {
     );
   }
   carStep(args) {
-    return this._execRepl(`_kb_lite_car.car_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${Number((args && args.SPEED) || 240)})`);
+    const spd = (args && args.SPEED !== undefined && args.SPEED !== '') ? Number(args.SPEED) : 240;
+    if (spd === 0) return this._execRepl('_kb_lite_car.stop_car()');
+    return this._execRepl(`_kb_lite_car.car_step(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${spd})`);
   }
   carTurn(args) {
     return this._execRepl(
