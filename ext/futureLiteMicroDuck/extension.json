@@ -1,0 +1,19 @@
+{
+  "id": "futureLiteMicroDuck",
+  "name": "LiteAI仿MicroDuck",
+  "extensionId": "futureLiteMicroDuck",
+  "version": "1.0.0",
+  "describe": "未來板Lite AI (6軸IMU) + 串列編碼馬達 (ID 1~15) 仿 MicroDuck 雙足小鴨機器人：支援 8軸雙足 / 6軸雙足+2軸頭、軟限位保護、小鴨步態/賣萌動作、IMU自平衡、8軸示教影格與離線 MicroPython 轉碼",
+  "type": "scratch3",
+  "image": "icon.png",
+  "color1": "#F59E0B",
+  "color2": "#D97706",
+  "color3": "#B45309",
+  "tags": [
+    "device",
+    "robot",
+    "actuator"
+  ],
+  "weights": 689,
+  "examples": []
+}

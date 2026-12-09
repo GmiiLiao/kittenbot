@@ -156,3 +156,21 @@
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureSugarBoxGimbal/futureSugarBoxGimbal.zip
   ```
+
+---
+
+### 9. LiteAI 仿 MicroDuck 雙足機器人 (`futureLiteMicroDuck` v1.0.0 - 6軸IMU + ID 1~15 編碼馬達 + 8軸雙足/6+2頭構型 + 步態與示教)
+適用：未來板 Lite AI (`ESP32-S3`, `futureboard-lite-mpy`) 板載 6 軸 IMU (`SC7I22`) + 串列編碼馬達（支援 **ID 1~15 號**、8 軸雙足或 6 軸雙足＋2 軸頭部構型、每軸獨立方向與軟限位安全保護、小鴨步態行走／搖擺／點頭／單腳平衡、6 軸 IMU 自平衡微調、8 軸手動示教影格錄製與回放，共 **10 顆下拉積木**，支援線上互動與 MicroPython 按需精簡轉碼離線運行）。
+
+- **可用網址 A (GitHub Raw 直連，推薦)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/FutureBoard_LiteAI_MicroDuck_Plugin.zip
+  ```
+- **可用網址 B (GitHub Pages 直連)**：
+  ```text
+  https://gmiiliao.github.io/kittenbot/FutureBoard_LiteAI_MicroDuck_Plugin.zip
+  ```
+- **可用網址 C (子目錄路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/futureLiteMicroDuck/futureLiteMicroDuck.zip
+  ```
