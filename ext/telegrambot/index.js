@@ -131,6 +131,7 @@ const MPY_TG_METHODS = {
         " def msg_prop(s,st):",
         "  m=s.msg;f=m.get('from',{});c=m.get('chat',{})",
         "  if st=='text':return m.get('text','')",
+        "  if st=='caption':return m.get('caption','')",
         "  if st=='id':return m.get('message_id',0)",
         "  if st=='date':return m.get('date',0)",
         "  if st=='chat id':return str(c.get('id',''))",
@@ -139,6 +140,25 @@ const MPY_TG_METHODS = {
         "  if st=='user/bot name':return (f.get('first_name','')+(' '+f['last_name'] if f.get('last_name') else '')).strip()",
         "  if st=='user/bot username':return f.get('username','')",
         "  if st=='is bot?':return bool(f.get('is_bot',False))",
+        "  if st=='file id':",
+        "   if 'photo' in m and m['photo']:return m['photo'][-1].get('file_id','')",
+        "   for k in ('document','audio','video','animation','voice','video_note','sticker'):",
+        "    if k in m and isinstance(m[k],dict):return m[k].get('file_id','')",
+        "   return ''",
+        "  if st=='file name':",
+        "   for k in ('document','audio','video','animation'):",
+        "    if k in m and isinstance(m[k],dict) and m[k].get('file_name'):return m[k]['file_name']",
+        "   return ''",
+        "  if st=='latitude':loc=m.get('location') or m.get('venue',{}).get('location',{});return loc.get('latitude',0)",
+        "  if st=='longitude':loc=m.get('location') or m.get('venue',{}).get('location',{});return loc.get('longitude',0)",
+        "  if st=='venue title':return m.get('venue',{}).get('title','')",
+        "  if st=='venue address':return m.get('venue',{}).get('address','')",
+        "  if st=='contact phone':return m.get('contact',{}).get('phone_number','')",
+        "  if st=='contact name':ct=m.get('contact',{});return (ct.get('first_name','')+(' '+ct['last_name'] if ct.get('last_name') else '')).strip()",
+        "  if st=='poll question':return m.get('poll',{}).get('question','')",
+        "  if st=='dice value':return m.get('dice',{}).get('value',0)",
+        "  if st=='dice emoji':return m.get('dice',{}).get('emoji') or m.get('sticker',{}).get('emoji','')",
+        "  if st=='game title':return m.get('game',{}).get('title','')",
         "  return ''"
     ]},
     ent_cnt: { deps: [], code: [
@@ -216,8 +236,10 @@ const MPY_TG_METHODS = {
     ]},
     send_media_type: { deps: ['send_media'], code: [
         " def send_media_type(s,tp,val,cid,cap='',pm='none',nf='on',mid=0):",
-        "  mp={'photo':'sendPhoto','audio':'sendAudio','video':'sendVideo','animation':'sendAnimation','voice':'sendVoice','document':'sendDocument'}",
-        "  k=str(tp);s.send_media(mp.get(k,'sendDocument'),k,val,cid,cap,pm,nf,mid,k)"
+        "  mp={'photo':'sendPhoto','audio':'sendAudio','video':'sendVideo','animation':'sendAnimation','voice':'sendVoice','document':'sendDocument','sticker':'sendSticker','video_note':'sendVideoNote'}",
+        "  k=str(tp)",
+        "  if k in ('sticker','video_note'):cap='';pm='none'",
+        "  s.send_media(mp.get(k,'sendDocument'),k,val,cid,cap,pm,nf,mid,k)"
     ]},
     last_id: { deps: [], code: [
         " def last_id(s,sk):",
@@ -234,6 +256,25 @@ const MPY_TG_METHODS = {
         "  p={'chat_id':str(cid),'phone_number':str(ph),'first_name':str(fn)}",
         "  if ln:p['last_name']=str(ln)",
         "  s._req('sendContact',p)"
+    ]},
+    send_venue: { deps: ['_req'], code: [
+        " def send_venue(s,cid,lat,lon,ti,ad):",
+        "  s._req('sendVenue',{'chat_id':str(cid),'latitude':float(lat),'longitude':float(lon),'title':str(ti),'address':str(ad)})"
+    ]},
+    send_poll: { deps: ['_req'], code: [
+        " def send_poll(s,cid,q,opts):",
+        "  arr=[x.strip() for x in str(opts).replace('，',',').split(',') if x.strip()]",
+        "  if len(arr)<2:arr=['Yes','No']",
+        "  s._req('sendPoll',{'chat_id':str(cid),'question':str(q),'options':arr})"
+    ]},
+    send_dice: { deps: ['_req'], code: [
+        " def send_dice(s,cid,em='🎲'):",
+        "  r=s._req('sendDice',{'chat_id':str(cid),'emoji':str(em)})",
+        "  if r:s.lst['text']=r"
+    ]},
+    send_game: { deps: ['_req'], code: [
+        " def send_game(s,cid,gn):",
+        "  s._req('sendGame',{'chat_id':str(cid),'game_short_name':str(gn)})"
     ]},
     _cmds: { deps: ['_req'], code: [
         " def _cmds(s):",
@@ -440,7 +481,7 @@ class TelegramBotExtension {
 
         const menus = [
             'switchstates', 'pollingmodes', 'botinfos', 'mediatypes', 'sentidtypes',
-            'messagetypes', 'textmessagestates',
+            'diceemojis', 'messagetypes', 'textmessagestates',
             'textmessageentitytypes', 'textmessageentitystates',
             'parsemodes', 'commandstates', 'commandactions'
         ];
@@ -530,7 +571,11 @@ class TelegramBotExtension {
         regRep('block_lastdocumentid', ['last_id'], () => `_kb_tg.last_id('document')`);
 
         regCmd('block_sendlocation', ['send_loc'], (g, b) => `_kb_tg.send_loc(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getNumArg(g, b, 'LATITUDE', 25.021356)}, ${this._getNumArg(g, b, 'LONGITUDE', 121.525577)})`);
+        regCmd('block_sendvenue', ['send_venue'], (g, b) => `_kb_tg.send_venue(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getNumArg(g, b, 'LATITUDE', 25.021356)}, ${this._getNumArg(g, b, 'LONGITUDE', 121.525577)}, ${this._getStrArg(g, b, 'TITLE', 'Taipei 101')}, ${this._getStrArg(g, b, 'ADDRESS', 'Taipei')})`);
         regCmd('block_sendcontact', ['send_contact'], (g, b) => `_kb_tg.send_contact(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'PHONE', '0223681604')}, ${this._getStrArg(g, b, 'FNAME', 'Gmii')}, ${this._getStrArg(g, b, 'LNAME', '')})`);
+        regCmd('block_sendpoll', ['send_poll'], (g, b) => `_kb_tg.send_poll(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'QUESTION', '喜歡這個機器人嗎?')}, ${this._getStrArg(g, b, 'OPTIONS', '喜歡,超喜歡')})`);
+        regCmd('block_senddice', ['send_dice'], (g, b) => `_kb_tg.send_dice(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'EMOJI', '🎲')})`);
+        regCmd('block_sendgame', ['send_game'], (g, b) => `_kb_tg.send_game(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'GAME', 'mygame')})`);
 
         // Commands
         regRep('block_getcommandcount', ['cmd_cnt'], () => `_kb_tg.cmd_cnt()`);
@@ -777,7 +822,8 @@ class TelegramBotExtension {
         const acceptMap = {
             photo: 'image/*', audio: 'audio/*', video: 'video/*',
             animation: 'image/gif,video/mp4', voice: 'audio/*',
-            document: '*/*', thumb: 'image/*'
+            document: '*/*', sticker: 'image/webp,image/png,.tgs,.webm',
+            video_note: 'video/mp4', thumb: 'image/*'
         };
         let value = String(mediaValue || '').trim();
         const isUrl = /^https?:\/\//i.test(value);
@@ -1106,6 +1152,34 @@ class TelegramBotExtension {
                     func: 'block_sendlocation'
                 },
                 {
+                    opcode: 'block_sendvenue',
+                    blockType: BlockType.COMMAND,
+                    text: 'Send venue title [TITLE] address [ADDRESS] lat [LATITUDE] lon [LONGITUDE] to chat [CHATID]',
+                    arguments: {
+                        TITLE: {
+                            type: ArgumentType.STRING,
+                            defaultValue: 'Taipei 101'
+                        },
+                        ADDRESS: {
+                            type: ArgumentType.STRING,
+                            defaultValue: 'Taipei'
+                        },
+                        LATITUDE: {
+                            type: ArgumentType.NUMBER,
+                            defaultValue: 25.033964
+                        },
+                        LONGITUDE: {
+                            type: ArgumentType.NUMBER,
+                            defaultValue: 121.564468
+                        },
+                        CHATID: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '0'
+                        }
+                    },
+                    func: 'block_sendvenue'
+                },
+                {
                     opcode: 'block_sendcontact',
                     blockType: BlockType.COMMAND,
                     text: 'Send contact first name [FNAME] last name [LNAME] phone number [PHONE] to chat [CHATID]',
@@ -1127,7 +1201,60 @@ class TelegramBotExtension {
                             defaultValue: '0'
                         }
                     },
-                    func: 'block_sendcontact',
+                    func: 'block_sendcontact'
+                },
+                {
+                    opcode: 'block_sendpoll',
+                    blockType: BlockType.COMMAND,
+                    text: 'Send poll question [QUESTION] options [OPTIONS] to chat [CHATID]',
+                    arguments: {
+                        QUESTION: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '喜歡這個機器人嗎?'
+                        },
+                        OPTIONS: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '喜歡,超喜歡'
+                        },
+                        CHATID: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '0'
+                        }
+                    },
+                    func: 'block_sendpoll'
+                },
+                {
+                    opcode: 'block_senddice',
+                    blockType: BlockType.COMMAND,
+                    text: 'Send dice [EMOJI] to chat [CHATID]',
+                    arguments: {
+                        EMOJI: {
+                            type: ArgumentType.STRING,
+                            menu: 'diceemojis',
+                            defaultValue: '🎲'
+                        },
+                        CHATID: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '0'
+                        }
+                    },
+                    func: 'block_senddice'
+                },
+                {
+                    opcode: 'block_sendgame',
+                    blockType: BlockType.COMMAND,
+                    text: 'Send game [GAME] to chat [CHATID]',
+                    arguments: {
+                        GAME: {
+                            type: ArgumentType.STRING,
+                            defaultValue: 'mygame'
+                        },
+                        CHATID: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '0'
+                        }
+                    },
+                    func: 'block_sendgame',
                     sepafter: 36
                 },
                 {
@@ -1197,10 +1324,17 @@ class TelegramBotExtension {
                 botinfos: ['name', 'username'],
                 switchstates: ['on', 'off'],
                 pollingmodes: ['on', 'off', 'once'],
-                mediatypes: ['photo', 'audio', 'video', 'animation', 'voice', 'document'],
-                sentidtypes: ['text', 'photo', 'audio', 'video', 'animation', 'voice', 'document'],
+                mediatypes: ['photo', 'audio', 'video', 'animation', 'voice', 'document', 'sticker', 'video_note'],
+                sentidtypes: ['text', 'photo', 'audio', 'video', 'animation', 'voice', 'document', 'sticker', 'video_note'],
+                diceemojis: ['🎲', '🎯', '🏀', '⚽', '🎳', '🎰'],
                 messagetypes: ['text', 'sticker', 'photo', 'audio', 'video', 'animation', 'file', 'voice', 'video note', 'location', 'venue', 'contact', 'poll', 'dice', 'game'],
-                textmessagestates: ['id', 'text', 'date', 'chat id', 'chat type', 'user/bot id', 'user/bot name', 'user/bot username', 'is bot?'],
+                textmessagestates: [
+                    'id', 'text', 'caption', 'date', 'chat id', 'chat type',
+                    'user/bot id', 'user/bot name', 'user/bot username', 'is bot?',
+                    'file id', 'file name', 'latitude', 'longitude',
+                    'venue title', 'venue address', 'contact phone', 'contact name',
+                    'poll question', 'dice value', 'dice emoji', 'game title'
+                ],
                 textmessageentitytypes: ['mention', 'hashtag', 'cashtag', 'bot_command', 'url', 'email', 'phone_number', 'bold', 'italic', 'underline', 'strikethrough', 'code', 'pre', 'text_link', 'text_mention'],
                 textmessageentitystates: ['type', 'offset', 'length', 'text'],
                 parsemodes: ['none', 'Markdown', 'MarkdownV2', 'HTML'],
@@ -1219,7 +1353,7 @@ class TelegramBotExtension {
                     block_pollonce: '檢查一次新訊息 (放入重複迴圈)',
                     block_whenmessagereceived: '當收到訊息',
                     block_receivedmessageis: '收到的訊息是 [TYPE] ?',
-                    block_getreceivedtextmessagestate: '收到的文字訊息的 [STATE]',
+                    block_getreceivedtextmessagestate: '收到的訊息的 [STATE]',
                     block_getreceivedtextmessageentitiescount: '收到的文字訊息中特殊實體的數量',
                     block_receivedtextmessageentityis: '收到的文字訊息中第 [INDEX] 個特殊實體是 [TYPE] ?',
                     block_getreceivedtextmessageentitystate: '收到的文字訊息中第 [INDEX] 個特殊實體的 [STATE]',
@@ -1230,7 +1364,11 @@ class TelegramBotExtension {
                     block_sendmedia: '發送 [MEDIA_TYPE] 檔案/網址 [FILE] 至聊天室ID/使用者名稱/頻道 [CHATID] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
                     block_lastsentid: '最後發送的 [ID_TYPE] ID',
                     block_sendlocation: '發送位置 緯度 [LATITUDE] 經度 [LONGITUDE] 至聊天室ID/使用者名稱/頻道 [CHATID]',
+                    block_sendvenue: '發送會場 名稱 [TITLE] 地址 [ADDRESS] 緯度 [LATITUDE] 經度 [LONGITUDE] 至聊天室ID/使用者名稱/頻道 [CHATID]',
                     block_sendcontact: '發送聯絡資訊 姓 [LNAME] 名 [FNAME] 電話號碼 [PHONE] 至聊天室ID/使用者名稱/頻道 [CHATID]',
+                    block_sendpoll: '發送投票 問題 [QUESTION] 選項(逗號分隔) [OPTIONS] 至聊天室ID/使用者名稱/頻道 [CHATID]',
+                    block_senddice: '發送動態隨機 [EMOJI] 至聊天室ID/使用者名稱/頻道 [CHATID]',
+                    block_sendgame: '發送遊戲 短名稱 [GAME] 至聊天室ID/使用者名稱/頻道 [CHATID]',
 
                     block_command: '命令',
                     block_getcommandcount: '命令數量',
@@ -1257,7 +1395,9 @@ class TelegramBotExtension {
                         'video': '視訊',
                         'animation': '動畫',
                         'voice': '語音',
-                        'document': '檔案'
+                        'document': '檔案',
+                        'sticker': '貼圖/表情符號',
+                        'video_note': '視訊筆記'
                     },
                     sentidtypes: {
                         'text': '文字訊息',
@@ -1266,7 +1406,17 @@ class TelegramBotExtension {
                         'video': '視訊',
                         'animation': '動畫',
                         'voice': '語音',
-                        'document': '檔案'
+                        'document': '檔案',
+                        'sticker': '貼圖/表情符號',
+                        'video_note': '視訊筆記'
+                    },
+                    diceemojis: {
+                        '🎲': '🎲 骰子',
+                        '🎯': '🎯 飛鏢',
+                        '🏀': '🏀 籃球',
+                        '⚽': '⚽ 足球',
+                        '🎳': '🎳 保齡球',
+                        '🎰': '🎰 拉霸'
                     },
                     messagetypes: {
                         'text': '文字',
@@ -1288,13 +1438,26 @@ class TelegramBotExtension {
                     textmessagestates: {
                         'id': 'ID',
                         'text': '文字',
+                        'caption': '標題 (媒體說明)',
                         'date': '時間',
                         'chat id': '聊天室 ID',
                         'chat type': '聊天室 種類',
                         'user/bot id': '使用者/機器人 ID',
                         'user/bot name': '使用者/機器人 名稱',
                         'user/bot username': '使用者/機器人 使用者名稱',
-                        'is bot?': '是機器人?'
+                        'is bot?': '是機器人?',
+                        'file id': '媒體/貼圖/檔案 ID',
+                        'file name': '檔案名稱',
+                        'latitude': '緯度 (位置/會場)',
+                        'longitude': '經度 (位置/會場)',
+                        'venue title': '會場名稱',
+                        'venue address': '會場地址',
+                        'contact phone': '聯絡人電話',
+                        'contact name': '聯絡人姓名',
+                        'poll question': '投票問題',
+                        'dice value': '骰子點數',
+                        'dice emoji': '骰子/貼圖圖示',
+                        'game title': '遊戲名稱'
                     },
                     textmessageentitystates: {
                         'type': '種類',
@@ -1328,27 +1491,71 @@ class TelegramBotExtension {
     getTextMessageProperty (message, state){
         switch (state) {
             case 'text':
-                return message.text;
+                return message.text || '';
+            case 'caption':
+                return message.caption || '';
             case 'id':
                 return message.message_id;
             case 'date':
                 return message.date;
             case 'is bot?':
-                return message.from.is_bot;
+                return message.from && message.from.is_bot;
             case 'user/bot id':
-                return message.from.id;
-            case 'user/bot name':
-                let name = message.from.first_name;
-                if (message.from.last_name) {
+                return message.from && message.from.id;
+            case 'user/bot name': {
+                let name = (message.from && message.from.first_name) || '';
+                if (message.from && message.from.last_name) {
                     name += ' ' + message.from.last_name;
                 }
                 return name;
+            }
             case 'user/bot username':
-                return message.from.username;
+                return (message.from && message.from.username) || '';
             case 'chat id':
-                return message.chat.id;
+                return message.chat && message.chat.id;
             case 'chat type':
-                return message.chat.type;
+                return message.chat && message.chat.type;
+            case 'file id': {
+                if (Array.isArray(message.photo) && message.photo.length > 0) {
+                    return message.photo[message.photo.length - 1].file_id || '';
+                }
+                for (const k of ['document', 'audio', 'video', 'animation', 'voice', 'video_note', 'sticker']) {
+                    if (message[k] && message[k].file_id) return message[k].file_id;
+                }
+                return '';
+            }
+            case 'file name': {
+                for (const k of ['document', 'audio', 'video', 'animation']) {
+                    if (message[k] && message[k].file_name) return message[k].file_name;
+                }
+                return '';
+            }
+            case 'latitude': {
+                const loc = message.location || (message.venue && message.venue.location);
+                return loc ? loc.latitude : 0;
+            }
+            case 'longitude': {
+                const loc = message.location || (message.venue && message.venue.location);
+                return loc ? loc.longitude : 0;
+            }
+            case 'venue title':
+                return (message.venue && message.venue.title) || '';
+            case 'venue address':
+                return (message.venue && message.venue.address) || '';
+            case 'contact phone':
+                return (message.contact && message.contact.phone_number) || '';
+            case 'contact name': {
+                const c = message.contact || {};
+                return ((c.first_name || '') + (c.last_name ? ' ' + c.last_name : '')).trim();
+            }
+            case 'poll question':
+                return (message.poll && message.poll.question) || '';
+            case 'dice value':
+                return (message.dice && message.dice.value) || 0;
+            case 'dice emoji':
+                return (message.dice && message.dice.emoji) || (message.sticker && message.sticker.emoji) || '';
+            case 'game title':
+                return (message.game && message.game.title) || '';
             default:
                 return undefined;
         }
@@ -1561,17 +1768,21 @@ class TelegramBotExtension {
     block_sendmedia (args, util) {
         const type = String(args.MEDIA_TYPE || 'photo');
         const map = {
-            photo:     ['sendPhoto', 'photo', 'last_photo_message'],
-            audio:     ['sendAudio', 'audio', 'last_audio_message'],
-            video:     ['sendVideo', 'video', 'last_video_message'],
-            animation: ['sendAnimation', 'animation', 'last_animation_message'],
-            voice:     ['sendVoice', 'voice', 'last_voice_message'],
-            document:  ['sendDocument', 'document', 'last_document_message']
+            photo:      ['sendPhoto', 'photo', 'last_photo_message'],
+            audio:      ['sendAudio', 'audio', 'last_audio_message'],
+            video:      ['sendVideo', 'video', 'last_video_message'],
+            animation:  ['sendAnimation', 'animation', 'last_animation_message'],
+            voice:      ['sendVoice', 'voice', 'last_voice_message'],
+            document:   ['sendDocument', 'document', 'last_document_message'],
+            sticker:    ['sendSticker', 'sticker', 'last_sticker_message'],
+            video_note: ['sendVideoNote', 'video_note', 'last_video_note_message']
         };
         const cfg = map[type] || map.document;
         const extra = {};
-        if (args.CAPTION && String(args.CAPTION).length > 0) extra.caption = args.CAPTION;
-        if (args.PARSE && String(args.PARSE).toLowerCase() !== 'none') extra.parse_mode = args.PARSE;
+        if (type !== 'sticker' && type !== 'video_note') {
+            if (args.CAPTION && String(args.CAPTION).length > 0) extra.caption = args.CAPTION;
+            if (args.PARSE && String(args.PARSE).toLowerCase() !== 'none') extra.parse_mode = args.PARSE;
+        }
         if (args.NOTIF !== 'on') extra.disable_notification = true;
         if (parseInt(args.MSGID) > 0) extra.reply_to_message_id = parseInt(args.MSGID);
         return this._sendMedia(cfg[0], cfg[1], args.FILE, args.CHATID, extra, cfg[2]);
@@ -1585,6 +1796,8 @@ class TelegramBotExtension {
         if (t === 'video') return this.block_lastvideoid(args, util);
         if (t === 'animation') return this.block_lastanimationid(args, util);
         if (t === 'voice') return this.block_lastvoiceid(args, util);
+        if (t === 'sticker') return this.getBot().then(b => (b.last_sticker_message && b.last_sticker_message.sticker && b.last_sticker_message.sticker.file_id) || '');
+        if (t === 'video_note') return this.getBot().then(b => (b.last_video_note_message && b.last_video_note_message.video_note && b.last_video_note_message.video_note.file_id) || '');
         return this.block_lastdocumentid(args, util);
     }
 
@@ -1674,6 +1887,16 @@ class TelegramBotExtension {
         });
     }
 
+    block_sendvenue (args, util) {
+        return this._request('sendVenue', {
+            chat_id: args.CHATID,
+            latitude: parseFloat(args.LATITUDE),
+            longitude: parseFloat(args.LONGITUDE),
+            title: String(args.TITLE || ''),
+            address: String(args.ADDRESS || '')
+        });
+    }
+
     block_sendcontact (args, util) {
         const params = {
             chat_id: args.CHATID,
@@ -1682,6 +1905,32 @@ class TelegramBotExtension {
         };
         if (args.LNAME && args.LNAME.length > 0) params.last_name = args.LNAME;
         return this._request('sendContact', params);
+    }
+
+    block_sendpoll (args, util) {
+        let options = String(args.OPTIONS || '').replace(/，/g, ',').split(',').map(s => s.trim()).filter(Boolean);
+        if (options.length < 2) options = ['Yes', 'No'];
+        return this._request('sendPoll', {
+            chat_id: args.CHATID,
+            question: String(args.QUESTION || ''),
+            options: options
+        });
+    }
+
+    block_senddice (args, util) {
+        return this._request('sendDice', {
+            chat_id: args.CHATID,
+            emoji: String(args.EMOJI || '🎲')
+        }).then(res => {
+            if (this.bot && res) this.bot.last_text_message = res;
+        });
+    }
+
+    block_sendgame (args, util) {
+        return this._request('sendGame', {
+            chat_id: args.CHATID,
+            game_short_name: String(args.GAME || '')
+        });
     }
 
     block_getcommandcount (args, util) {
