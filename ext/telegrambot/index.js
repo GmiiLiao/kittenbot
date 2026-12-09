@@ -16,15 +16,15 @@ const ArgumentType = {
     IMAGE:   _AT.IMAGE   || 'image',
     MATRIX:  _AT.MATRIX  || 'matrix',
     NOTE:    _AT.NOTE    || 'note',
-    NUMBER:  _AT.NUMBER  || 'Number',
-    STRING:  _AT.STRING  || 'String',
+    NUMBER:  _AT.NUMBER  || 'number',
+    STRING:  _AT.STRING  || 'string',
 };
 
 const BlockType = {
     BOOLEAN:     _BT.BOOLEAN     || 'Boolean',
     COMMAND:     _BT.COMMAND     || 'command',
     CONDITIONAL: _BT.CONDITIONAL || 'conditional',
-    DIVLABEL:    _BT.DIVLABEL    || 'label',
+    DIVLABEL:    _BT.DIVLABEL    || 'divlabel',
     EVENT:       _BT.EVENT       || 'event',
     HAT:         _BT.HAT         || 'hat',
     LOOP:        _BT.LOOP        || 'loop',
@@ -95,6 +95,10 @@ const MPY_TG_METHODS = {
         "  if not s.un:me=s._req('getMe');s.un=me.get('username','') if isinstance(me,dict) else ''",
         "  return s.un"
     ]},
+    get_bot_info: { deps: ['get_name', 'get_username'], code: [
+        " def get_bot_info(s,k):",
+        "  return s.get_username() if str(k)=='username' else s.get_name()"
+    ]},
     poll_once: { deps: ['_req'], code: [
         " def poll_once(s,to=0):",
         "  res=s._req('getUpdates',{'offset':s.off,'timeout':int(to),'limit':5,'allowed_updates':['message']},to=int(to)+10)",
@@ -112,7 +116,9 @@ const MPY_TG_METHODS = {
     ]},
     set_polling: { deps: ['poll_once'], code: [
         " def set_polling(s,sw):",
-        "  import time;s.pol=(str(sw)=='on' or sw is True)",
+        "  import time",
+        "  if str(sw)=='once':s.poll_once(0);return",
+        "  s.pol=(str(sw)=='on' or sw is True)",
         "  while s.pol:",
         "   s.poll_once(0);time.sleep_ms(600)"
     ]},
@@ -168,13 +174,50 @@ const MPY_TG_METHODS = {
     ]},
     send_media: { deps: ['_req'], code: [
         " def send_media(s,mt,mk,val,cid,cap='',pm='none',nf='on',mid=0,sk=''):",
-        "  p={'chat_id':str(cid),mk:str(val)}",
+        "  import gc,os",
+        "  v=str(val).strip();p={'chat_id':str(cid)}",
         "  if cap:p['caption']=str(cap)",
         "  if str(pm).lower()!='none':p['parse_mode']=str(pm)",
         "  if str(nf)!='on':p['disable_notification']=True",
         "  if int(mid)>0:p['reply_to_message_id']=int(mid)",
-        "  r=s._req(mt,p)",
+        "  is_file=False",
+        "  if v and not v.startswith('http://') and not v.startswith('https://'):",
+        "   try:os.stat(v);is_file=True",
+        "   except Exception:is_file=False",
+        "  if is_file:",
+        "   try:import ujson as _js",
+        "   except ImportError:import json as _js",
+        "   try:import urequests as _rq",
+        "   except ImportError:import requests as _rq",
+        "   if not s.tk:return",
+        "   gc.collect();bd='----KBTG7MA4YWxkTrZu0gW';parts=[]",
+        "   for k,fv in p.items():",
+        "    parts.append(('--'+bd+'\\r\\nContent-Disposition: form-data; name=\"'+k+'\"\\r\\n\\r\\n'+str(fv)+'\\r\\n').encode('utf-8'))",
+        "   fn=v.split('/')[-1].split('\\\\')[-1] or 'file.bin'",
+        "   with open(v,'rb') as f:fdata=f.read()",
+        "   parts.append(('--'+bd+'\\r\\nContent-Disposition: form-data; name=\"'+mk+'\"; filename=\"'+fn+'\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n').encode('utf-8'))",
+        "   parts.append(fdata);parts.append(('\\r\\n--'+bd+'--\\r\\n').encode('utf-8'))",
+        "   body=b''.join(parts);del parts,fdata;gc.collect()",
+        "   u='https://api.telegram.org/bot'+s.tk+'/'+mt;hdr={'Content-Type':'multipart/form-data; boundary='+bd};r=None",
+        "   try:",
+        "    try:r=_rq.post(u,data=body,headers=hdr,timeout=25)",
+        "    except TypeError:r=_rq.post(u,data=body,headers=hdr)",
+        "    d=_js.loads(r.text)",
+        "    if d.get('ok') and sk:s.lst[sk]=d.get('result')",
+        "   except Exception as e:print('[TG upload]',mt,e)",
+        "   finally:",
+        "    if r:",
+        "     try:r.close()",
+        "     except Exception:pass",
+        "    del body;gc.collect()",
+        "   return",
+        "  p[mk]=v;r=s._req(mt,p)",
         "  if r and sk:s.lst[sk]=r"
+    ]},
+    send_media_type: { deps: ['send_media'], code: [
+        " def send_media_type(s,tp,val,cid,cap='',pm='none',nf='on',mid=0):",
+        "  mp={'photo':'sendPhoto','audio':'sendAudio','video':'sendVideo','animation':'sendAnimation','voice':'sendVoice','document':'sendDocument'}",
+        "  k=str(tp);s.send_media(mp.get(k,'sendDocument'),k,val,cid,cap,pm,nf,mid,k)"
     ]},
     last_id: { deps: [], code: [
         " def last_id(s,sk):",
@@ -222,6 +265,11 @@ const MPY_TG_METHODS = {
     clr_cmd: { deps: ['_req'], code: [
         " def clr_cmd(s):",
         "  if s._req('setMyCommands',{'commands':[]}) is not None:s.cmds=[]"
+    ]},
+    manage_cmd: { deps: ['rm_cmd', 'clr_cmd'], code: [
+        " def manage_cmd(s,act,idx=1):",
+        "  if str(act)=='clear':s.clr_cmd()",
+        "  else:s.rm_cmd(idx)"
     ]}
 };
 const MPY_TG_ORDER = Object.keys(MPY_TG_METHODS);
@@ -391,9 +439,10 @@ class TelegramBotExtension {
         this._hookedGens.add(gen);
 
         const menus = [
-            'switchstates', 'messagetypes', 'textmessagestates',
+            'switchstates', 'pollingmodes', 'botinfos', 'mediatypes', 'sentidtypes',
+            'messagetypes', 'textmessagestates',
             'textmessageentitytypes', 'textmessageentitystates',
-            'parsemodes', 'commandstates'
+            'parsemodes', 'commandstates', 'commandactions'
         ];
         menus.forEach((m) => {
             if (gen.registerBlock && gen.dropdownToCode) {
@@ -421,6 +470,7 @@ class TelegramBotExtension {
 
         // Setup & Info
         regCmd('block_setbot', ['set_bot'], (g, b) => `_kb_tg.set_bot(${this._getStrArg(g, b, 'TOKEN', '')})`);
+        regRep('block_getbotinfo', ['get_bot_info'], (g, b) => `_kb_tg.get_bot_info(${this._getStrArg(g, b, 'INFO', 'name')})`);
         regRep('block_getname', ['get_name'], () => `_kb_tg.get_name()`);
         regRep('block_getusername', ['get_username'], () => `_kb_tg.get_username()`);
 
@@ -455,8 +505,10 @@ class TelegramBotExtension {
         regRep('block_getreceivedtextmessageentitystate', ['ent_prop'], (g, b) => `_kb_tg.ent_prop(${this._getNumArg(g, b, 'INDEX', 1)}, ${this._getStrArg(g, b, 'STATE', 'type')})`);
         regCmd('block_forwardreceivedmessage', ['fwd_msg'], (g, b) => `_kb_tg.fwd_msg(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'NOTIF', 'on')})`);
 
-        // Send Text & Media
+        // Send Text & Media (Consolidated + Legacy)
         regCmd('block_sendmessage', ['send_msg'], (g, b) => `_kb_tg.send_msg(${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'TEXT', 'Hi')}, ${this._getStrArg(g, b, 'PARSE', 'none')}, ${this._getStrArg(g, b, 'NOTIF', 'on')}, ${this._getNumArg(g, b, 'MSGID', 0)})`);
+        regCmd('block_sendmedia', ['send_media_type'], (g, b) => `_kb_tg.send_media_type(${this._getStrArg(g, b, 'MEDIA_TYPE', 'photo')}, ${this._getStrArg(g, b, 'FILE', '')}, ${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'CAPTION', '')}, ${this._getStrArg(g, b, 'PARSE', 'none')}, ${this._getStrArg(g, b, 'NOTIF', 'on')}, ${this._getNumArg(g, b, 'MSGID', 0)})`);
+        regRep('block_lastsentid', ['last_id'], (g, b) => `_kb_tg.last_id(${this._getStrArg(g, b, 'ID_TYPE', 'photo')})`);
         regRep('block_lasttextmessageid', ['last_id'], () => `_kb_tg.last_id('text')`);
 
         regCmd('block_sendphoto', ['send_media'], (g, b) => `_kb_tg.send_media('sendPhoto', 'photo', ${this._getStrArg(g, b, 'PHOTO', '')}, ${this._getStrArg(g, b, 'CHATID', '0')}, ${this._getStrArg(g, b, 'CAPTION', '')}, ${this._getStrArg(g, b, 'PARSE', 'none')}, ${this._getStrArg(g, b, 'NOTIF', 'on')}, ${this._getNumArg(g, b, 'MSGID', 0)}, 'photo')`);
@@ -484,6 +536,7 @@ class TelegramBotExtension {
         regRep('block_getcommandcount', ['cmd_cnt'], () => `_kb_tg.cmd_cnt()`);
         regRep('block_getcommandstate', ['cmd_prop'], (g, b) => `_kb_tg.cmd_prop(${this._getNumArg(g, b, 'INDEX', 1)}, ${this._getStrArg(g, b, 'STATE', 'command')})`);
         regCmd('block_setcommand', ['set_cmd'], (g, b) => `_kb_tg.set_cmd(${this._getStrArg(g, b, 'COMMAND', 'start')}, ${this._getStrArg(g, b, 'DESCRIPTION', 'start bot')})`);
+        regCmd('block_managecommand', ['manage_cmd'], (g, b) => `_kb_tg.manage_cmd(${this._getStrArg(g, b, 'ACTION', 'remove')}, ${this._getNumArg(g, b, 'INDEX', 1)})`);
         regCmd('block_removecommand', ['rm_cmd'], (g, b) => `_kb_tg.rm_cmd(${this._getNumArg(g, b, 'INDEX', 1)})`);
         regCmd('block_clearcommand', ['clr_cmd'], () => `_kb_tg.clr_cmd()`);
     }
@@ -727,7 +780,46 @@ class TelegramBotExtension {
             document: '*/*', thumb: 'image/*'
         };
         let value = String(mediaValue || '').trim();
-        // If field is empty or still has the default placeholder → open file picker
+        const isUrl = /^https?:\/\//i.test(value);
+        const isLocalPath = value && !isUrl && !value.startsWith('data:') && (
+            value.startsWith('/') || value.startsWith('~/') || value.startsWith('./') ||
+            /^[a-zA-Z]:[\\/]/.test(value) || /\.[a-zA-Z0-9]{2,5}$/.test(value)
+        );
+        // Desktop KittenBlock (Electron): support reading local file path directly via Node fs
+        if (isLocalPath) {
+            let localUploaded = false;
+            try {
+                const _req = (typeof window !== 'undefined' && window.require) ? window.require
+                    : (typeof require === 'function' ? require : null);
+                if (_req) {
+                    const fs = _req('fs');
+                    const path = _req('path');
+                    const os = _req('os');
+                    const resolved = value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+                    if (fs.existsSync(resolved)) {
+                        const buf = fs.readFileSync(resolved);
+                        const filename = path.basename(resolved) || 'file.bin';
+                        const blob = new Blob([buf]);
+                        const formData = new FormData();
+                        formData.append('chat_id', String(chatid));
+                        formData.append(mediaParam, blob, filename);
+                        for (const [k, v] of Object.entries(extra)) { if (v !== undefined) formData.append(k, String(v)); }
+                        localUploaded = true;
+                        return this._requestForm(method, formData).then(res => {
+                            if (this.bot) this.bot[storeKey] = res;
+                        });
+                    }
+                }
+            } catch (e) {
+                console.warn('[TelegramBot] Local fs read unavailable in browser, falling back to file picker:', e.message);
+            }
+            if (!localUploaded) {
+                // In web browser (kblock.kittenbot.cc), browsers block silent disk reads -> open picker
+                value = await this._pickFile(acceptMap[mediaParam] || '*/*');
+                if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+            }
+        }
+        // If field is empty or still has the default placeholder -> open file picker
         if (!value || value === 'https://example.com/file') {
             console.log('[TelegramBot] Opening file picker for', mediaParam);
             value = await this._pickFile(acceptMap[mediaParam] || '*/*');
@@ -759,7 +851,7 @@ class TelegramBotExtension {
     getInfo (){
         return {
             id: 'TelegramBot',
-            
+
             name: 'TelegramBot',
             masterExt: this._detectBoardId(),
 
@@ -773,7 +865,6 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_setbot',
                     blockType: BlockType.COMMAND,
-
                     text: 'Set the bot token [TOKEN]',
                     arguments: {
                         TOKEN: {
@@ -781,22 +872,20 @@ class TelegramBotExtension {
                             defaultValue: ''
                         }
                     },
-                    func: 'block_setbot',
-                    sepafter: 36
+                    func: 'block_setbot'
                 },
                 {
-                    opcode: 'block_getname',
+                    opcode: 'block_getbotinfo',
                     blockType: BlockType.REPORTER,
-
-                    text: 'Bot name',
-                    func: 'block_getname'
-                },
-                {
-                    opcode: 'block_getusername',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Bot username',
-                    func: 'block_getusername',
+                    text: 'Bot [INFO]',
+                    arguments: {
+                        INFO: {
+                            type: ArgumentType.STRING,
+                            menu: 'botinfos',
+                            defaultValue: 'name'
+                        }
+                    },
+                    func: 'block_getbotinfo',
                     sepafter: 36
                 },
                 {
@@ -804,104 +893,29 @@ class TelegramBotExtension {
                     blockType: BlockType.DIVLABEL,
                     text: 'Receive'
                 },
-                // {
-                //     opcode: 'block_getupdates',
-                //     blockType: BlockType.COMMAND,
-
-                //     text: 'Get updates: offset [OFFSET] limit [LIMIT] (1~100) timeout [TIMEOUT] s',
-                //     arguments: {
-                //         OFFSET: {
-                //             type: ArgumentType.NUMBER,
-                //             defaultValue: 0
-                //         },
-                //         LIMIT: {
-                //             type: ArgumentType.NUMBER,
-                //             defaultValue: 100
-                //         },
-                //         TIMEOUT: {
-                //             type: ArgumentType.NUMBER,
-                //             defaultValue: 0
-                //         }
-                //     },
-                //     func: 'block_getupdates'
-                // },
-                // {
-                //     opcode: 'block_getnumofmessages',
-                //     blockType: BlockType.REPORTER,
-
-                //     text: 'Number of messages',
-                //     func: 'block_getnumofmessages'
-                // },
-                // {
-                //     opcode: 'block_messageis',
-                //     blockType: BlockType.BOOLEAN,
-
-                //     text: 'Message [INDEX] is [TYPE] ?',
-                //     arguments: {
-                //         INDEX: {
-                //             type: ArgumentType.NUMBER,
-                //             defaultValue: 1
-                //         },
-                //         TYPE: {
-                //             type: ArgumentType.STRING,
-                //             menu: 'messagetypes',
-                //             defaultValue: 'text'
-                //         }
-                //     },
-                //     func: 'block_messageis'
-                // },
-                // {
-                //     opcode: 'block_gettextmessagestate',
-                //     blockType: BlockType.REPORTER,
-
-                //     text: 'Text message [INDEX] [STATE]',
-                //     arguments: {
-                //         INDEX: {
-                //             type: ArgumentType.NUMBER,
-                //             defaultValue: 1
-                //         },
-                //         STATE: {
-                //             type: ArgumentType.STRING,
-                //             menu: 'textmessagestates',
-                //             defaultValue: 'text'
-                //         }
-                //     },
-                //     func: 'block_gettextmessagestate',
-                //     sepafter: 36
-                // },
                 {
                     opcode: 'block_setpolling',
                     blockType: BlockType.COMMAND,
-
                     text: 'Message polling [SW]',
                     arguments: {
                         SW: {
                             type: ArgumentType.STRING,
-                            menu: 'switchstates',
+                            menu: 'pollingmodes',
                             defaultValue: 'on'
                         }
                     },
                     func: 'block_setpolling'
                 },
                 {
-                    opcode: 'block_pollonce',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Check new message once (put in loop)',
-                    func: 'block_pollonce'
-                },
-                {
                     opcode: 'block_whenmessagereceived',
                     blockType: BlockType.HAT,
                     isEdgeActivated: true,
-
                     text: 'When message received',
                     func: 'block_whenmessagereceived'
                 },
                 {
                     opcode: 'block_receivedmessageis',
                     blockType: BlockType.BOOLEAN,
-
                     text: 'Received message is [TYPE] ?',
                     arguments: {
                         TYPE: {
@@ -915,7 +929,6 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_getreceivedtextmessagestate',
                     blockType: BlockType.REPORTER,
-
                     text: 'Received text message [STATE]',
                     arguments: {
                         STATE: {
@@ -929,14 +942,12 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_getreceivedtextmessageentitiescount',
                     blockType: BlockType.REPORTER,
-
                     text: 'Number of entities in received text message',
                     func: 'block_getreceivedtextmessageentitiescount'
                 },
                 {
                     opcode: 'block_receivedtextmessageentityis',
                     blockType: BlockType.BOOLEAN,
-
                     text: 'Received text message entity [INDEX] is [TYPE] ?',
                     arguments: {
                         INDEX: {
@@ -954,7 +965,6 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_getreceivedtextmessageentitystate',
                     blockType: BlockType.REPORTER,
-
                     text: 'Received text message entity [INDEX] [STATE]',
                     arguments: {
                         INDEX: {
@@ -972,7 +982,6 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_forwardreceivedmessage',
                     blockType: BlockType.COMMAND,
-
                     text: 'Forward received message to chat id/username/channel [CHATID] , notification [NOTIF]',
                     arguments: {
                         CHATID: {
@@ -996,8 +1005,7 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_sendmessage',
                     blockType: BlockType.COMMAND,
-
-                    text: 'Send message [TEXT] parsing through [PARSE] to chat id/username/channel [CHATID] , notification [NOTIF] , reply to message id [MSGID]',
+                    text: 'Send message [TEXT] parsing through [PARSE] to chat [CHATID] , notification [NOTIF] , reply to [MSGID]',
                     arguments: {
                         TEXT: {
                             type: ArgumentType.STRING,
@@ -1022,16 +1030,19 @@ class TelegramBotExtension {
                             defaultValue: 0
                         }
                     },
-                    func: 'block_sendmessage',
-                    sepafter: 36
+                    func: 'block_sendmessage'
                 },
                 {
-                    opcode: 'block_sendphoto',
+                    opcode: 'block_sendmedia',
                     blockType: BlockType.COMMAND,
-
-                    text: 'Send photo [PHOTO] to chat id/username/channel [CHATID] with caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
+                    text: 'Send [MEDIA_TYPE] [FILE] to chat [CHATID] , caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to [MSGID]',
                     arguments: {
-                        PHOTO: {
+                        MEDIA_TYPE: {
+                            type: ArgumentType.STRING,
+                            menu: 'mediatypes',
+                            defaultValue: 'photo'
+                        },
+                        FILE: {
                             type: ArgumentType.STRING,
                             defaultValue: ''
                         },
@@ -1046,7 +1057,7 @@ class TelegramBotExtension {
                         PARSE: {
                             type: ArgumentType.STRING,
                             menu: 'parsemodes',
-                            defaultValue: 'None'
+                            defaultValue: 'none'
                         },
                         NOTIF: {
                             type: ArgumentType.STRING,
@@ -1058,252 +1069,26 @@ class TelegramBotExtension {
                             defaultValue: 0
                         }
                     },
-                    func: 'block_sendphoto'
+                    func: 'block_sendmedia'
                 },
                 {
-                    opcode: 'block_lastphotoid',
+                    opcode: 'block_lastsentid',
                     blockType: BlockType.REPORTER,
-
-                    text: 'Sent photo id',
-                    func: 'block_lastphotoid',
-                    sepafter: 36
-                },
-                {
-                    opcode: 'block_sendaudio',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Send audio [AUDIO] to chat id/username/channel [CHATID] with thumbnail [THUMB], caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
+                    text: 'Last sent [ID_TYPE] id',
                     arguments: {
-                        AUDIO: {
+                        ID_TYPE: {
                             type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CHATID: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '0'
-                        },
-                        THUMB: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CAPTION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        PARSE: {
-                            type: ArgumentType.STRING,
-                            menu: 'parsemodes',
-                            defaultValue: 'None'
-                        },
-                        NOTIF: {
-                            type: ArgumentType.STRING,
-                            menu: 'switchstates',
-                            defaultValue: 'on'
-                        },
-                        MSGID: {
-                            type: ArgumentType.NUMBER,
-                            defaultValue: 0
+                            menu: 'sentidtypes',
+                            defaultValue: 'photo'
                         }
                     },
-                    func: 'block_sendaudio'
-                },
-                {
-                    opcode: 'block_lastaudioid',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Sent audio id',
-                    func: 'block_lastaudioid',
-                    sepafter: 36
-                },
-                {
-                    opcode: 'block_sendvideo',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Send video [VIDEO] to chat id/username/channel [CHATID] with thumbnail [THUMB], caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
-                    arguments: {
-                        VIDEO: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CHATID: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '0'
-                        },
-                        THUMB: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CAPTION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        PARSE: {
-                            type: ArgumentType.STRING,
-                            menu: 'parsemodes',
-                            defaultValue: 'None'
-                        },
-                        NOTIF: {
-                            type: ArgumentType.STRING,
-                            menu: 'switchstates',
-                            defaultValue: 'on'
-                        },
-                        MSGID: {
-                            type: ArgumentType.NUMBER,
-                            defaultValue: 0
-                        }
-                    },
-                    func: 'block_sendvideo'
-                },
-                {
-                    opcode: 'block_lastvideoid',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Sent video id',
-                    func: 'block_lastvideoid',
-                    sepafter: 36
-                },
-                {
-                    opcode: 'block_sendanimation',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Send animation [ANIMATION] to chat id/username/channel [CHATID] with thumbnail [THUMB], caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
-                    arguments: {
-                        ANIMATION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CHATID: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '0'
-                        },
-                        THUMB: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CAPTION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        PARSE: {
-                            type: ArgumentType.STRING,
-                            menu: 'parsemodes',
-                            defaultValue: 'None'
-                        },
-                        NOTIF: {
-                            type: ArgumentType.STRING,
-                            menu: 'switchstates',
-                            defaultValue: 'on'
-                        },
-                        MSGID: {
-                            type: ArgumentType.NUMBER,
-                            defaultValue: 0
-                        }
-                    },
-                    func: 'block_sendanimation'
-                },
-                {
-                    opcode: 'block_lastanimationid',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Sent animation id',
-                    func: 'block_lastanimationid',
-                    sepafter: 36
-                },
-                {
-                    opcode: 'block_sendvoice',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Send voice [VOICE] to chat id/username/channel [CHATID] with caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
-                    arguments: {
-                        VOICE: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CHATID: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '0'
-                        },
-                        CAPTION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        PARSE: {
-                            type: ArgumentType.STRING,
-                            menu: 'parsemodes',
-                            defaultValue: 'None'
-                        },
-                        NOTIF: {
-                            type: ArgumentType.STRING,
-                            menu: 'switchstates',
-                            defaultValue: 'on'
-                        },
-                        MSGID: {
-                            type: ArgumentType.NUMBER,
-                            defaultValue: 0
-                        }
-                    },
-                    func: 'block_sendvoice'
-                },
-                {
-                    opcode: 'block_lastvoiceid',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Sent voice id',
-                    func: 'block_lastvoiceid',
-                    sepafter: 36
-                },
-                {
-                    opcode: 'block_senddocument',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Send document [DOCUMENT] to chat id/username/channel [CHATID] with thumbnail [THUMB], caption [CAPTION] parsing through [PARSE] , notification [NOTIF] , reply to message id [MSGID]',
-                    arguments: {
-                        DOCUMENT: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CHATID: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '0'
-                        },
-                        THUMB: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        CAPTION: {
-                            type: ArgumentType.STRING,
-                            defaultValue: ''
-                        },
-                        PARSE: {
-                            type: ArgumentType.STRING,
-                            menu: 'parsemodes',
-                            defaultValue: 'None'
-                        },
-                        NOTIF: {
-                            type: ArgumentType.STRING,
-                            menu: 'switchstates',
-                            defaultValue: 'on'
-                        },
-                        MSGID: {
-                            type: ArgumentType.NUMBER,
-                            defaultValue: 0
-                        }
-                    },
-                    func: 'block_senddocument'
-                },
-                {
-                    opcode: 'block_lastdocumentid',
-                    blockType: BlockType.REPORTER,
-
-                    text: 'Sent document id',
-                    func: 'block_lastdocumentid',
+                    func: 'block_lastsentid',
                     sepafter: 36
                 },
                 {
                     opcode: 'block_sendlocation',
                     blockType: BlockType.COMMAND,
-
-                    text: 'Send location latitude [LATITUDE] longitude [LONGITUDE] to chat id/username/channel [CHATID]',
+                    text: 'Send location latitude [LATITUDE] longitude [LONGITUDE] to chat [CHATID]',
                     arguments: {
                         LATITUDE: {
                             type: ArgumentType.NUMBER,
@@ -1318,14 +1103,12 @@ class TelegramBotExtension {
                             defaultValue: '0'
                         }
                     },
-                    func: 'block_sendlocation',
-                    sepafter: 36
+                    func: 'block_sendlocation'
                 },
                 {
                     opcode: 'block_sendcontact',
                     blockType: BlockType.COMMAND,
-
-                    text: 'Send contact first name [FNAME] last name [LNAME] phone number [PHONE] to chat id/username/channel [CHATID]',
+                    text: 'Send contact first name [FNAME] last name [LNAME] phone number [PHONE] to chat [CHATID]',
                     arguments: {
                         FNAME: {
                             type: ArgumentType.STRING,
@@ -1355,14 +1138,12 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_getcommandcount',
                     blockType: BlockType.REPORTER,
-
                     text: 'Number of commands',
                     func: 'block_getcommandcount'
                 },
                 {
                     opcode: 'block_getcommandstate',
                     blockType: BlockType.REPORTER,
-
                     text: 'Command [INDEX] [STATE]',
                     arguments: {
                         INDEX: {
@@ -1380,7 +1161,6 @@ class TelegramBotExtension {
                 {
                     opcode: 'block_setcommand',
                     blockType: BlockType.COMMAND,
-
                     text: 'Set Command [COMMAND] [DESCRIPTION]',
                     arguments: {
                         COMMAND: {
@@ -1395,42 +1175,45 @@ class TelegramBotExtension {
                     func: 'block_setcommand'
                 },
                 {
-                    opcode: 'block_removecommand',
+                    opcode: 'block_managecommand',
                     blockType: BlockType.COMMAND,
-
-                    text: 'Remove Command [INDEX]',
+                    text: '[ACTION] command [INDEX]',
                     arguments: {
+                        ACTION: {
+                            type: ArgumentType.STRING,
+                            menu: 'commandactions',
+                            defaultValue: 'remove'
+                        },
                         INDEX: {
                             type: ArgumentType.NUMBER,
                             defaultValue: 1
                         }
                     },
-                    func: 'block_removecommand'
-                },
-                {
-                    opcode: 'block_clearcommand',
-                    blockType: BlockType.COMMAND,
-
-                    text: 'Clear Command',
-                    func: 'block_clearcommand',
+                    func: 'block_managecommand',
                     sepafter: 36
                 }
             ],
             menus: {
+                botinfos: ['name', 'username'],
                 switchstates: ['on', 'off'],
+                pollingmodes: ['on', 'off', 'once'],
+                mediatypes: ['photo', 'audio', 'video', 'animation', 'voice', 'document'],
+                sentidtypes: ['text', 'photo', 'audio', 'video', 'animation', 'voice', 'document'],
                 messagetypes: ['text', 'sticker', 'photo', 'audio', 'video', 'animation', 'file', 'voice', 'video note', 'location', 'venue', 'contact', 'poll', 'dice', 'game'],
                 textmessagestates: ['id', 'text', 'date', 'chat id', 'chat type', 'user/bot id', 'user/bot name', 'user/bot username', 'is bot?'],
                 textmessageentitytypes: ['mention', 'hashtag', 'cashtag', 'bot_command', 'url', 'email', 'phone_number', 'bold', 'italic', 'underline', 'strikethrough', 'code', 'pre', 'text_link', 'text_mention'],
                 textmessageentitystates: ['type', 'offset', 'length', 'text'],
                 parsemodes: ['none', 'Markdown', 'MarkdownV2', 'HTML'],
-                commandstates: ['command', 'description']
+                commandstates: ['command', 'description'],
+                commandactions: ['remove', 'clear']
             },
             translation_map: {
                 'zh-tw': {
                     block_setbot: '設定機器人 token [TOKEN]',
+                    block_getbotinfo: '機器人的 [INFO]',
                     block_getname: '機器人名稱',
                     block_getusername: '機器人使用者名稱',
-                    
+
                     block_receive: '接收',
                     block_setpolling: '訊息輪詢 [SW]',
                     block_pollonce: '檢查一次新訊息 (放入重複迴圈)',
@@ -1444,80 +1227,100 @@ class TelegramBotExtension {
 
                     block_send: '發送',
                     block_sendmessage: '發送透過 [PARSE] 解析的文字 [TEXT] 至聊天室ID/使用者名稱/頻道 [CHATID] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_sendphoto: '發送照片 [PHOTO] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastphotoid: '發送的照片ID',
-                    block_sendaudio: '發送音訊 [AUDIO] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含縮圖 [THUMB] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastaudioid: '發送的音訊ID',
-                    block_sendvideo: '發送視訊 [VIDEO] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含縮圖 [THUMB] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastvideoid: '發送的視訊ID',
-                    block_sendanimation: '發送動畫 [ANIMATION] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含縮圖 [THUMB] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastanimationid: '發送的動畫ID',
-                    block_sendvoice: '發送語音 [VOICE] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastvoiceid: '發送的語音ID',
-                    block_senddocument: '發送檔案 [DOCUMENT] 至聊天室ID/使用者名稱/頻道 [CHATID] , 包含縮圖 [THUMB] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
-                    block_lastdocumentid: '發送的檔案ID',
+                    block_sendmedia: '發送 [MEDIA_TYPE] 檔案/網址 [FILE] 至聊天室ID/使用者名稱/頻道 [CHATID] , 透過 [PARSE] 解析的標題 [CAPTION] , 提醒 [NOTIF] , 回覆的訊息ID [MSGID]',
+                    block_lastsentid: '最後發送的 [ID_TYPE] ID',
                     block_sendlocation: '發送位置 緯度 [LATITUDE] 經度 [LONGITUDE] 至聊天室ID/使用者名稱/頻道 [CHATID]',
                     block_sendcontact: '發送聯絡資訊 姓 [LNAME] 名 [FNAME] 電話號碼 [PHONE] 至聊天室ID/使用者名稱/頻道 [CHATID]',
-                    
+
                     block_command: '命令',
                     block_getcommandcount: '命令數量',
                     block_getcommandstate: '第 [INDEX] 個命令的 [STATE]',
                     block_setcommand: '設置命令 [COMMAND] 描述 [DESCRIPTION]',
-                    block_removecommand: '刪除第 [INDEX] 個命令',
-                    block_clearcommand: '清除所有命令',
+                    block_managecommand: '[ACTION] 命令 (第 [INDEX] 個)',
 
+                    botinfos: {
+                        'name': '名稱',
+                        'username': '使用者名稱'
+                    },
                     switchstates: {
-                        'on': '開', 
+                        'on': '開',
                         'off': '關'
                     },
+                    pollingmodes: {
+                        'on': '開',
+                        'off': '關',
+                        'once': '檢查一次(放入迴圈)'
+                    },
+                    mediatypes: {
+                        'photo': '照片',
+                        'audio': '音訊',
+                        'video': '視訊',
+                        'animation': '動畫',
+                        'voice': '語音',
+                        'document': '檔案'
+                    },
+                    sentidtypes: {
+                        'text': '文字訊息',
+                        'photo': '照片',
+                        'audio': '音訊',
+                        'video': '視訊',
+                        'animation': '動畫',
+                        'voice': '語音',
+                        'document': '檔案'
+                    },
                     messagetypes: {
-                        'text': '文字', 
-                        'sticker': '表情符號', 
-                        'photo': '照片', 
-                        'audio': '音訊', 
-                        'video': '視訊', 
-                        'animation': '動畫', 
-                        'file': '檔案', 
-                        'voice': '語音', 
-                        'video note': '視訊筆記', 
-                        'location': '位置', 
-                        'venue': '會場', 
-                        'contact': '聯絡資訊', 
-                        'poll': '投票', 
-                        'dice': '骰子', 
+                        'text': '文字',
+                        'sticker': '表情符號',
+                        'photo': '照片',
+                        'audio': '音訊',
+                        'video': '視訊',
+                        'animation': '動畫',
+                        'file': '檔案',
+                        'voice': '語音',
+                        'video note': '視訊筆記',
+                        'location': '位置',
+                        'venue': '會場',
+                        'contact': '聯絡資訊',
+                        'poll': '投票',
+                        'dice': '骰子',
                         'game': '遊戲'
                     },
                     textmessagestates: {
-                        'id': 'ID', 
-                        'text': '文字', 
-                        'date': '時間', 
-                        'chat id': '聊天室 ID', 
-                        'chat type': '聊天室 種類', 
-                        'user/bot id': '使用者/機器人 ID', 
-                        'user/bot name': '使用者/機器人 名稱', 
-                        'user/bot username': '使用者/機器人 使用者名稱', 
+                        'id': 'ID',
+                        'text': '文字',
+                        'date': '時間',
+                        'chat id': '聊天室 ID',
+                        'chat type': '聊天室 種類',
+                        'user/bot id': '使用者/機器人 ID',
+                        'user/bot name': '使用者/機器人 名稱',
+                        'user/bot username': '使用者/機器人 使用者名稱',
                         'is bot?': '是機器人?'
                     },
                     textmessageentitystates: {
-                        'type': '種類', 
-                        'offset': '開始位置', 
-                        'length': '長度', 
+                        'type': '種類',
+                        'offset': '開始位置',
+                        'length': '長度',
                         'text': '文字'
                     },
                     parsemodes: {
-                        'none': '無', 
-                        'Markdown': 'Markdown', 
-                        'MarkdownV2': 'MarkdownV2', 
-                        'HTML': 'HTML'},
+                        'none': '無',
+                        'Markdown': 'Markdown',
+                        'MarkdownV2': 'MarkdownV2',
+                        'HTML': 'HTML'
+                    },
                     commandstates: {
-                        'command': '命令', 
+                        'command': '命令',
                         'description': '描述'
+                    },
+                    commandactions: {
+                        'remove': '刪除第 N 個',
+                        'clear': '清除全部'
                     }
                 }
             }
         }
     }
-    
+
     /****************************************************************************************************/
     /****************************************************************************************************/
     /****************************************************************************************************/
@@ -1627,6 +1430,10 @@ class TelegramBotExtension {
         }
     }
 
+    block_getbotinfo (args, util) {
+        return this._request('getMe', {}).then(res => (args.INFO === 'username' ? res.username : res.first_name));
+    }
+
     block_getname (args, util) {
         return this._request('getMe', {}).then(res => res.first_name);
     }
@@ -1638,6 +1445,9 @@ class TelegramBotExtension {
     block_setpolling (args, util) {
         const sw = args.SW;
         if (!this.bot) return;
+        if (sw === 'once') {
+            return this.block_pollonce(args, util);
+        }
         if (sw === 'on') {
             if (!this._pollingActive) {
                 this._pollingActive = true;
@@ -1746,6 +1556,36 @@ class TelegramBotExtension {
 
     block_lasttextmessageid (args, util) {
         return this.getLastTextMessage().then(m => m.message_id);
+    }
+
+    block_sendmedia (args, util) {
+        const type = String(args.MEDIA_TYPE || 'photo');
+        const map = {
+            photo:     ['sendPhoto', 'photo', 'last_photo_message'],
+            audio:     ['sendAudio', 'audio', 'last_audio_message'],
+            video:     ['sendVideo', 'video', 'last_video_message'],
+            animation: ['sendAnimation', 'animation', 'last_animation_message'],
+            voice:     ['sendVoice', 'voice', 'last_voice_message'],
+            document:  ['sendDocument', 'document', 'last_document_message']
+        };
+        const cfg = map[type] || map.document;
+        const extra = {};
+        if (args.CAPTION && String(args.CAPTION).length > 0) extra.caption = args.CAPTION;
+        if (args.PARSE && String(args.PARSE).toLowerCase() !== 'none') extra.parse_mode = args.PARSE;
+        if (args.NOTIF !== 'on') extra.disable_notification = true;
+        if (parseInt(args.MSGID) > 0) extra.reply_to_message_id = parseInt(args.MSGID);
+        return this._sendMedia(cfg[0], cfg[1], args.FILE, args.CHATID, extra, cfg[2]);
+    }
+
+    block_lastsentid (args, util) {
+        const t = String(args.ID_TYPE || 'photo');
+        if (t === 'text') return this.block_lasttextmessageid(args, util);
+        if (t === 'photo') return this.block_lastphotoid(args, util);
+        if (t === 'audio') return this.block_lastaudioid(args, util);
+        if (t === 'video') return this.block_lastvideoid(args, util);
+        if (t === 'animation') return this.block_lastanimationid(args, util);
+        if (t === 'voice') return this.block_lastvoiceid(args, util);
+        return this.block_lastdocumentid(args, util);
     }
 
     block_sendphoto (args, util) {
@@ -1870,6 +1710,13 @@ class TelegramBotExtension {
             }
             return this.setCommands(commands);
         });
+    }
+
+    block_managecommand (args, util) {
+        if (String(args.ACTION) === 'clear') {
+            return this.block_clearcommand(args, util);
+        }
+        return this.block_removecommand(args, util);
     }
 
     block_removecommand (args, util) {
