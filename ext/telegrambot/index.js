@@ -646,6 +646,35 @@ class TelegramBotExtension {
         }
     }
 
+    _fillBlockFileField (util, inputName, displayPath) {
+        if (!displayPath) return;
+        try {
+            const blockId = util && util.thread && typeof util.thread.peekStack === 'function'
+                ? util.thread.peekStack() : null;
+            if (!blockId) return;
+            // 1) Update Blockly UI shadow text field (only if it's a shadow text box, never overwrite a variable)
+            if (typeof window !== 'undefined' && window.ws && typeof window.ws.getBlockById === 'function') {
+                const blk = window.ws.getBlockById(blockId);
+                const tb = blk && blk.getInputTargetBlock && blk.getInputTargetBlock(inputName);
+                if (tb && tb.isShadow && tb.isShadow() && typeof tb.setFieldValue === 'function') {
+                    tb.setFieldValue(displayPath, 'TEXT');
+                }
+            }
+            // 2) Sync Scratch VM shadow block value
+            const blocks = util && util.target && util.target.blocks;
+            const vmBlk = blocks && typeof blocks.getBlock === 'function' ? blocks.getBlock(blockId) : null;
+            const inp = vmBlk && vmBlk.inputs && vmBlk.inputs[inputName];
+            if (inp && inp.shadow && inp.block === inp.shadow) {
+                const sh = blocks.getBlock(inp.shadow);
+                if (sh && sh.fields && sh.fields.TEXT) {
+                    sh.fields.TEXT.value = displayPath;
+                }
+            }
+        } catch (e) {
+            console.warn('[TelegramBot] Auto-fill block field failed:', e.message);
+        }
+    }
+
     // Show a modal file-picker dialog (required by browser security – file input must be triggered by real user click)
     _pickFile (accept, targetPath) {
         const baseName = targetPath ? String(targetPath).split('/').pop().split('\\').pop() : '';
@@ -665,7 +694,7 @@ class TelegramBotExtension {
             const hint = document.createElement('p');
             hint.textContent = baseName
                 ? `目標：${baseName}\n（網頁版瀏覽器無法直接讀取硬碟路徑，授權資料夾一次後，該資料夾內所有檔案皆可自動讀取免再選檔！）`
-                : '請選擇要發送的檔案（或填入 https:// 網址）';
+                : '選好檔案後會自動把檔案路徑/名稱填入積木空格中';
             hint.style.cssText = 'font-size:13px;color:#555;margin:0 0 18px;white-space:pre-line;line-height:1.5;';
 
             // Hidden file input
@@ -691,7 +720,7 @@ class TelegramBotExtension {
                         const dataUrl = await this._readFileFromDir(dh, baseName);
                         if (dataUrl) {
                             cleanup();
-                            resolve(dataUrl);
+                            resolve({ dataUrl, displayPath: targetPath || (dh.name + '/' + baseName) });
                         } else {
                             hint.textContent = `在該資料夾中找不到「${baseName}」，請確認選對資料夾或直接點「瀏覽單一檔案」。`;
                             hint.style.color = '#D93025';
@@ -718,8 +747,10 @@ class TelegramBotExtension {
                 const file = fi.files && fi.files[0];
                 cleanup();
                 if (!file) { resolve(null); return; }
+                // Electron Desktop provides file.path (full disk path); Web browser provides file.name
+                const displayPath = file.path || file.name || '';
                 const reader = new FileReader();
-                reader.onload  = (e) => resolve(e.target.result);  // data URL
+                reader.onload  = (e) => resolve({ dataUrl: e.target.result, displayPath });
                 reader.onerror = () => resolve(null);
                 reader.readAsDataURL(file);
             };
@@ -864,7 +895,7 @@ class TelegramBotExtension {
 
     // ─── Media helper ──────────────────────────────────────────────────────────
 
-    async _sendMedia (method, mediaParam, mediaValue, chatid, extra, storeKey) {
+    async _sendMedia (method, mediaParam, mediaValue, chatid, extra, storeKey, util, inputName) {
         // Determine accepted file types for the picker
         const acceptMap = {
             photo: 'image/*', audio: 'audio/*', video: 'video/*',
@@ -873,8 +904,9 @@ class TelegramBotExtension {
             video_note: 'video/mp4', thumb: 'image/*'
         };
         let value = String(mediaValue || '').trim();
+        const isPlaceholder = !value || value === 'https://example.com/file' || value === 'https://... 或 /flash/photo.jpg';
         const isUrl = /^https?:\/\//i.test(value);
-        const isLocalPath = value && !isUrl && !value.startsWith('data:') && (
+        const isLocalPath = !isPlaceholder && !isUrl && !value.startsWith('data:') && (
             value.startsWith('/') || value.startsWith('~/') || value.startsWith('./') ||
             /^[a-zA-Z]:[\\/]/.test(value) || /\.[a-zA-Z0-9]{2,5}$/.test(value)
         );
@@ -918,23 +950,38 @@ class TelegramBotExtension {
                     if (fromDir) {
                         value = fromDir;
                     } else {
-                        value = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
-                        if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+                        const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
+                        if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
+                        value = picked.dataUrl;
                         this._fileCache[origPath] = value;
+                        if (picked.displayPath) {
+                            this._fileCache[picked.displayPath] = value;
+                            this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
+                        }
                     }
                 } else {
                     // 3) First time in web browser -> ask user to authorize folder once OR pick single file
-                    value = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
-                    if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+                    const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
+                    if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
+                    value = picked.dataUrl;
                     this._fileCache[origPath] = value;
+                    if (picked.displayPath) {
+                        this._fileCache[picked.displayPath] = value;
+                        this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
+                    }
                 }
             }
         }
-        // If field is empty or still has the default placeholder -> open file picker
-        if (!value || value === 'https://example.com/file' || value === 'https://... 或 /flash/photo.jpg') {
+        // If field is empty or still has the default placeholder -> open file picker & auto-fill chosen file path/name!
+        if (isPlaceholder) {
             console.log('[TelegramBot] Opening file picker for', mediaParam);
-            value = await this._pickFile(acceptMap[mediaParam] || '*/*');
-            if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+            const picked = await this._pickFile(acceptMap[mediaParam] || '*/*', '');
+            if (!picked || !picked.dataUrl) { console.log('[TelegramBot] File picker cancelled'); return; }
+            value = picked.dataUrl;
+            if (picked.displayPath) {
+                this._fileCache[picked.displayPath] = value;
+                this._fillBlockFileField(util, inputName || 'FILE', picked.displayPath);
+            }
         }
         const params = Object.assign({ chat_id: chatid }, extra);
         if (value.startsWith('data:')) {
@@ -1850,7 +1897,7 @@ class TelegramBotExtension {
         }
         if (args.NOTIF !== 'on') extra.disable_notification = true;
         if (parseInt(args.MSGID) > 0) extra.reply_to_message_id = parseInt(args.MSGID);
-        return this._sendMedia(cfg[0], cfg[1], args.FILE, args.CHATID, extra, cfg[2]);
+        return this._sendMedia(cfg[0], cfg[1], args.FILE, args.CHATID, extra, cfg[2], util, 'FILE');
     }
 
     block_lastsentid (args, util) {
