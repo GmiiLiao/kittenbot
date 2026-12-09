@@ -12,9 +12,9 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=21",
+  " _v=22",
   " def __init__(s):",
-  "  s.imu=s.motor=s.pca=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
+  "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
   "  s.kp,s.ki,s.kd=8.0,0.05,1.2;s.ty=s.iy=s.le=s.ho=0.0"
 ];
@@ -230,39 +230,6 @@ const MPY_METHODS = {
     "     else:s._set_wheels([sp*sgn,-sp*sgn])",
     "    time.sleep_ms(12)",
     "  finally:s.stop_car();s._upd()"
-  ]},
-  _ep: { deps: [], code: [
-    " def _ep(s,addr=0x40):",
-    "  if s.pca is not None:return s.pca",
-    "  import board,time,math;from machine import I2C,SoftI2C,Pin;bus=None",
-    "  try:",
-    "   hw=I2C(0,scl=Pin(1),sda=Pin(2),freq=100000);board.i2c=hw",
-    "   if addr in hw.scan():bus=hw",
-    "  except Exception:pass",
-    "  if bus is None:",
-    "   sw=SoftI2C(scl=Pin(2),sda=Pin(1),freq=100000)",
-    "   if addr in sw.scan():bus=sw",
-    "  if bus is None:raise OSError('PCA9685 0x40 not found')",
-    "  for b in ((0,0),(1,4),(0,1)):bus.writeto(addr,bytearray(b))",
-    "  time.sleep_ms(5);bus.writeto(addr,bytearray([0]));m1=bus.readfrom(addr,1)[0]&~0x10;bus.writeto(addr,bytearray([0,m1]));time.sleep_ms(5)",
-    "  ps=int(math.floor(25000000.0/4096.0/50.0-0.5))",
-    "  for b in ((0,(m1&0x7F)|0x10),(0xFE,ps),(0,m1)):bus.writeto(addr,bytearray(b))",
-    "  time.sleep_ms(5);bus.writeto(addr,bytearray([0,m1|0x80]));s.pca=bus;return bus"
-  ]},
-  pca_set_pwm: { deps: ['_ep'], code: [
-    " def pca_set_pwm(s,ch,on,off,addr=0x40):",
-    "  bus=s._ep(addr);b=0x06+4*int(ch)",
-    "  for k,v in ((b,on&0xFF),(b+1,on>>8),(b+2,off&0xFF),(b+3,off>>8)):bus.writeto(addr,bytearray([k,v]))"
-  ]},
-  pca_act: { deps: ['pca_set_pwm'], code: [
-    " def pca_act(s,act='set',ch=0,deg=90):",
-    "  if str(act)=='release':",
-    "   try:s.pca_set_pwm(ch,0,0)",
-    "   except OSError:s.pca=None",
-    "  else:",
-    "   d=max(0.0,min(180.0,float(deg)));tk=int((500.0+(2000.0*d/180.0))*4096.0/20000.0)",
-    "   try:s.pca_set_pwm(ch,0,tk)",
-    "   except OSError:s.pca=None;s.pca_set_pwm(ch,0,tk)"
   ]}
 };
 const MPY_ORDER = Object.keys(MPY_METHODS);
@@ -409,7 +376,7 @@ class FutureLiteImuCarExtension {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'RESET_ACT', 'MOVE_DIR', 'MOVE_UNIT', 'TURN_MODE', 'METRIC', 'PCA_ACT', 'PCA_CH'];
+    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'RESET_ACT', 'MOVE_DIR', 'MOVE_UNIT', 'TURN_MODE', 'METRIC'];
     menus.forEach((m) => {
       if (gen.registerBlock && gen.dropdownToCode) {
         gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
@@ -445,7 +412,6 @@ class FutureLiteImuCarExtension {
     regCmd('carStop', ['stop_car'], () => `_kb_lite_car.stop_car()`);
 
     regRep('carGetMetric', ['get_metric'], (g, b) => `_kb_lite_car.get_metric(${this._getStrArg(g, b, 'METRIC', 'yaw')})`);
-    regCmd('pcaServo', ['pca_act'], (g, b) => `_kb_lite_car.pca_act(${this._getStrArg(g, b, 'ACTION', 'set')}, ${this._getNumArg(g, b, 'CH', 0)}, ${this._getNumArg(g, b, 'DEG', 90)})`);
   }
 
   _getConnectedBoard() {
@@ -482,7 +448,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==21)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==22)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -625,23 +591,13 @@ class FutureLiteImuCarExtension {
           text: '停止全部編碼馬達',
           sepafter: 36
         },
-        { func: 'noop', blockType: 'divlabel', text: '3. IMU / 里程回授 與 PCA9685 16路舵機' },
+        { func: 'noop', blockType: 'divlabel', text: '3. IMU 與里程回授' },
         {
           opcode: 'carGetMetric',
           blockType: 'reporter',
           text: '取得小車數值 [METRIC]',
           arguments: {
             METRIC: { type: 'string', menu: 'METRIC', defaultValue: 'yaw' }
-          }
-        },
-        {
-          opcode: 'pcaServo',
-          blockType: 'command',
-          text: 'PCA9685 舵機 [ACTION] 通道[CH] 角度[DEG]°',
-          arguments: {
-            ACTION: { type: 'string', menu: 'PCA_ACT', defaultValue: 'set' },
-            CH: { type: 'string', menu: 'PCA_CH', defaultValue: '0' },
-            DEG: { type: 'number', defaultValue: 90 }
           }
         }
       ],
@@ -742,17 +698,6 @@ class FutureLiteImuCarExtension {
             { text: '陀螺儀 Y 角速度 (°/s)', value: 'gy' },
             { text: '陀螺儀 Z 角速度 (°/s)', value: 'gz' }
           ]
-        },
-        PCA_ACT: {
-          acceptReporters: true,
-          items: [
-            { text: '轉至角度 (0~180°)', value: 'set' },
-            { text: '釋放扭力', value: 'release' }
-          ]
-        },
-        PCA_CH: {
-          acceptReporters: true,
-          items: Array.from({ length: 16 }, (_, i) => ({ text: `S${i} (CH${i})`, value: String(i) }))
         }
       }
     };
@@ -800,9 +745,6 @@ class FutureLiteImuCarExtension {
   }
   carStop() { return this._execRepl('_kb_lite_car.stop_car()'); }
   carGetMetric(args) { return this._execRepl(`_kb_lite_car.get_metric(${this._pyQuote((args && args.METRIC) || 'yaw')})`, true); }
-  pcaServo(args) {
-    return this._execRepl(`_kb_lite_car.pca_act(${this._pyQuote((args && args.ACTION) || 'set')}, ${Number((args && args.CH) || 0)}, ${Number((args && args.DEG) || 90)})`);
-  }
 }
 
 module.exports = FutureLiteImuCarExtension;
