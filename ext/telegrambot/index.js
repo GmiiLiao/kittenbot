@@ -866,7 +866,7 @@ class TelegramBotExtension {
             }
         }
         // If field is empty or still has the default placeholder -> open file picker
-        if (!value || value === 'https://example.com/file') {
+        if (!value || value === 'https://example.com/file' || value === 'https://... 或 /flash/photo.jpg') {
             console.log('[TelegramBot] Opening file picker for', mediaParam);
             value = await this._pickFile(acceptMap[mediaParam] || '*/*');
             if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
@@ -915,7 +915,7 @@ class TelegramBotExtension {
                     arguments: {
                         TOKEN: {
                             type: ArgumentType.STRING,
-                            defaultValue: ''
+                            defaultValue: '123456:ABC-DEF...'
                         }
                     },
                     func: 'block_setbot'
@@ -1090,7 +1090,7 @@ class TelegramBotExtension {
                         },
                         FILE: {
                             type: ArgumentType.STRING,
-                            defaultValue: ''
+                            defaultValue: 'https://... 或 /flash/photo.jpg'
                         },
                         CHATID: {
                             type: ArgumentType.STRING,
