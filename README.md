@@ -44,14 +44,23 @@
 
 ---
 
-### 3. TelegramBot (`TelegramBot` v1.2.0 - 支援電腦舞台 + 主控板按需精簡 MicroPython 代碼生成)
-適用：`kblock.kittenbot.cc` 線上舞台模式 **與** 未來板／未來板 Lite AI 主控板（按需精簡 MicroPython 代碼生成與上傳，僅輸出有使用的積木函式，透過 Wi-Fi 直連 Telegram Bot API）。
+### 3. TelegramBot (`TelegramBot` v1.4.5 - 完整 15 種訊息收發 + 下拉整合 + 跨系統路徑直傳 + MicroPython 精簡轉碼)
+適用：`kblock.kittenbot.cc` 網頁版、KittenBlock 桌面版 **與** 未來板／未來板 Lite AI 主控板（按需精簡 MicroPython 代碼生成與上傳，僅輸出有使用的積木函式，透過 Wi-Fi 直連 Telegram Bot API）。
+
+- **v1.4.5 更新亮點**：
+  - **完整支援全部 15 種 Telegram 訊息收發**：發送區整合 8 種媒體（照片／音訊／視訊／動畫／語音／檔案／貼圖／視訊筆記）並補齊會場、投票、動態骰子（6 種圖示）、遊戲；接收區下拉補齊全部 15 種訊息屬性（標題、媒體/貼圖/檔案 ID、檔名、經緯度、會場、聯絡人、投票、骰子點數/圖示、遊戲名稱）。
+  - **下拉整合精簡積木**：將相似積木（機器人資訊、輪詢模式、媒體發送、最後發送 ID、命令管理）整合為下拉選單切換（共 23 顆積木），並完整相容舊版專案。
+  - **依作業系統自動對應完整路徑 + 原生檔案直傳**：macOS／Windows／Linux 自動顯示對應路徑格式提示，支援直接打字與變數拖入；桌面版與主控板直接讀取本機路徑以 `multipart/form-data` 上傳，Chrome 網頁版提供「📂 授權資料夾一次（以後全自動免選檔）」、路徑快取、選檔自動回填與右上角即時成功/錯誤提示。
 
 - **可用網址 A (GitHub Raw 直連，推薦)**：
   ```text
   https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/ext/telegrambot/telegrambot.zip
   ```
-- **可用網址 B (GitHub Pages 原路徑)**：
+- **可用網址 B (根目錄短路徑)**：
+  ```text
+  https://raw.githubusercontent.com/GmiiLiao/kittenbot/main/telegrambot.zip
+  ```
+- **可用網址 C (GitHub Pages 原路徑)**：
   ```text
   https://gmiiliao.github.io/kittenbot/ext/telegrambot/telegrambot.zip
   ```
