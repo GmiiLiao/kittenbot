@@ -13,8 +13,9 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBKoi2I2C:",
+  " _v=12",
   " def __init__(s):",
-  "  s.u=None;s.tx=32;s.rx=33;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
+  "  s.u=None;s.tx=32;s.rx=33;s.dir=None;s.mir=None;s.box=[-1,-1,-1,-1];s.line=[-1,-1,-1,-1];s.num=-1;s.txt='';s.fa=[-1]*13;s.ba=s.bb=s.bab=0;s.ci=-1;s.cc=-1.0;s.conf=-1;s.ver='';s.ut=0;s.buf=''"
 ];
 const MPY_FOOTER = ["_kb_koi2=_KBKoi2I2C()"];
 const MPY_METHODS = {
@@ -42,7 +43,7 @@ const MPY_METHODS = {
   _w: { deps: ['init'], code: [
     " def _w(s,cmd):",
     "  if s.u is None:s.init()",
-    "  s.u.write((str(cmd)+'\\r\\n').encode('utf-8'))"
+    "  s.u.write(('\\r\\n'+str(cmd)+'\\r\\n').encode('utf-8'))"
   ]},
   _rst: { deps: [], code: [
     " def _rst(s):",
@@ -89,15 +90,20 @@ const MPY_METHODS = {
     "  if m==9:s.num=0",
     "  elif m==4:s.num=-1",
     "  elif m==5:s.num=5",
-    "  time.sleep_ms(120);s._w('');time.sleep_ms(120);s._w('K97 %d'%m);time.sleep_ms(350)"
+    "  time.sleep_ms(120);s._w('');time.sleep_ms(120);s._w('K97 %d'%m);time.sleep_ms(400)",
+    "  if s.dir is not None:s._w('K6 %d'%s.dir);time.sleep_ms(100)",
+    "  if s.mir is not None:s._w('K7 %d'%s.mir);time.sleep_ms(100)"
   ]},
   cam_cfg: { deps: ['_w'], code: [
     " def cam_cfg(s,act):",
-    "  a=str(act)",
-    "  if a=='dir_0':s._w('K6 0')",
-    "  elif a=='dir_2':s._w('K6 2')",
-    "  elif a=='mir_1':s._w('K7 1')",
-    "  elif a=='mir_0':s._w('K7 0')"
+    "  import time;a=str(act)",
+    "  if a=='dir_0':s.dir=0;s._w('K6 0')",
+    "  elif a=='dir_1':s.dir=1;s._w('K6 1')",
+    "  elif a=='dir_2':s.dir=2;s._w('K6 2')",
+    "  elif a=='dir_3':s.dir=3;s._w('K6 3')",
+    "  elif a=='mir_1':s.mir=1;s._w('K7 1')",
+    "  elif a=='mir_0':s.mir=0;s._w('K7 0')",
+    "  time.sleep_ms(120)"
   ]},
   show_text: { deps: ['_w'], code: [
     " def show_text(s,txt,x=10,y=10,ms=2000,col='#00ff00'):",
@@ -408,7 +414,7 @@ class FutureKoi2I2CExtension {
     if (!board) return isReporter ? '' : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', '_kb_koi2' in globals())\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_koi2'), '_v', 0)==12)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -629,8 +635,10 @@ class FutureKoi2I2CExtension {
         KOI_CAM: {
           acceptReporters: true,
           items: [
-            { text: '前置鏡頭 (朝前)', value: 'dir_0' },
-            { text: '後置鏡頭 (朝後)', value: 'dir_2' },
+            { text: '前置鏡頭 (0°)', value: 'dir_0' },
+            { text: '後置鏡頭 (180°)', value: 'dir_2' },
+            { text: '旋轉 90° (直向)', value: 'dir_1' },
+            { text: '旋轉 270° (直向)', value: 'dir_3' },
             { text: '開啟畫面鏡像', value: 'mir_1' },
             { text: '關閉畫面鏡像', value: 'mir_0' }
           ]
