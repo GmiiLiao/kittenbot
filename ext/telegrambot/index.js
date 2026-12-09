@@ -349,6 +349,8 @@ class TelegramBotExtension {
         this._hookedGens = new WeakSet();
         this._usedByDefs = new WeakMap();
         this._cbCounter = 0;
+        this._fileCache = {};
+        this._dirHandle = null;
         this._setupGeneratorHooks();
     }
 
@@ -628,8 +630,25 @@ class TelegramBotExtension {
         return new Blob([arr], { type: mime });
     }
 
+    async _readFileFromDir (dirHandle, filename) {
+        if (!dirHandle || !filename) return null;
+        try {
+            const fh = await dirHandle.getFileHandle(filename);
+            const file = await fh.getFile();
+            return await new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(file);
+            });
+        } catch (e) {
+            return null;
+        }
+    }
+
     // Show a modal file-picker dialog (required by browser security – file input must be triggered by real user click)
-    _pickFile (accept) {
+    _pickFile (accept, targetPath) {
+        const baseName = targetPath ? String(targetPath).split('/').pop().split('\\').pop() : '';
         return new Promise((resolve) => {
             // --- Overlay ---
             const ov = document.createElement('div');
@@ -637,11 +656,17 @@ class TelegramBotExtension {
 
             // --- Card ---
             const card = document.createElement('div');
-            card.style.cssText = 'background:#fff;padding:28px 32px;border-radius:14px;text-align:center;box-shadow:0 8px 40px rgba(0,0,0,.4);min-width:280px;font-family:sans-serif;';
+            card.style.cssText = 'background:#fff;padding:24px 28px;border-radius:14px;text-align:center;box-shadow:0 8px 40px rgba(0,0,0,.4);max-width:420px;min-width:300px;font-family:sans-serif;';
 
             const title = document.createElement('p');
-            title.textContent = '📎 選擇要傳送的檔案';
-            title.style.cssText = 'font-size:17px;font-weight:bold;color:#333;margin:0 0 22px;';
+            title.textContent = baseName ? '🔒 瀏覽器安全限制：請授權檔案' : '📎 選擇要傳送的檔案';
+            title.style.cssText = 'font-size:17px;font-weight:bold;color:#333;margin:0 0 10px;';
+
+            const hint = document.createElement('p');
+            hint.textContent = baseName
+                ? `目標：${baseName}\n（網頁版瀏覽器無法直接讀取硬碟路徑，授權資料夾一次後，該資料夾內所有檔案皆可自動讀取免再選檔！）`
+                : '請選擇要發送的檔案（或填入 https:// 網址）';
+            hint.style.cssText = 'font-size:13px;color:#555;margin:0 0 18px;white-space:pre-line;line-height:1.5;';
 
             // Hidden file input
             const fi = document.createElement('input');
@@ -649,22 +674,45 @@ class TelegramBotExtension {
             fi.style.display = 'none';
             if (accept) fi.accept = accept;
 
-            // Browse button (real user-click triggers browser file picker)
-            const btnPick = document.createElement('button');
-            btnPick.textContent = '📁 瀏覽檔案';
-            btnPick.style.cssText = 'background:#1E88E5;color:#fff;border:none;padding:11px 22px;border-radius:8px;font-size:15px;cursor:pointer;margin-right:10px;';
-            btnPick.onmouseenter = () => { btnPick.style.background = '#1565C0'; };
-            btnPick.onmouseleave = () => { btnPick.style.background = '#1E88E5'; };
-
-            const btnCancel = document.createElement('button');
-            btnCancel.textContent = '取消';
-            btnCancel.style.cssText = 'background:#9E9E9E;color:#fff;border:none;padding:11px 22px;border-radius:8px;font-size:15px;cursor:pointer;';
-            btnCancel.onmouseenter = () => { btnCancel.style.background = '#757575'; };
-            btnCancel.onmouseleave = () => { btnCancel.style.background = '#9E9E9E'; };
+            const btnRow = document.createElement('div');
+            btnRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;';
 
             const cleanup = () => { try { document.body.removeChild(ov); } catch(e) {} };
 
-            btnPick.onclick = () => fi.click();  // User clicks button → user gesture → file picker allowed
+            // Authorize Folder button (Chrome File System Access API - grants auto-read for all files in folder!)
+            if (baseName && typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function') {
+                const btnDir = document.createElement('button');
+                btnDir.textContent = '📂 授權資料夾(以後免選)';
+                btnDir.style.cssText = 'background:#0F9D58;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-size:14px;cursor:pointer;';
+                btnDir.onclick = async () => {
+                    try {
+                        const dh = await window.showDirectoryPicker({ mode: 'read' });
+                        this._dirHandle = dh;
+                        const dataUrl = await this._readFileFromDir(dh, baseName);
+                        if (dataUrl) {
+                            cleanup();
+                            resolve(dataUrl);
+                        } else {
+                            hint.textContent = `在該資料夾中找不到「${baseName}」，請確認選對資料夾或直接點「瀏覽單一檔案」。`;
+                            hint.style.color = '#D93025';
+                        }
+                    } catch (e) {
+                        // user cancelled folder picker
+                    }
+                };
+                btnRow.appendChild(btnDir);
+            }
+
+            // Browse button (real user-click triggers browser file picker)
+            const btnPick = document.createElement('button');
+            btnPick.textContent = '📁 瀏覽單一檔案';
+            btnPick.style.cssText = 'background:#1E88E5;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-size:14px;cursor:pointer;';
+            btnPick.onclick = () => fi.click();
+
+            const btnCancel = document.createElement('button');
+            btnCancel.textContent = '取消';
+            btnCancel.style.cssText = 'background:#9E9E9E;color:#fff;border:none;padding:10px 16px;border-radius:8px;font-size:14px;cursor:pointer;';
+            btnCancel.onclick = () => { cleanup(); resolve(null); };
 
             fi.onchange = () => {
                 const file = fi.files && fi.files[0];
@@ -676,9 +724,8 @@ class TelegramBotExtension {
                 reader.readAsDataURL(file);
             };
 
-            btnCancel.onclick = () => { cleanup(); resolve(null); };
-
-            card.append(title, fi, btnPick, btnCancel);
+            btnRow.append(btnPick, btnCancel);
+            card.append(title, hint, fi, btnRow);
             ov.appendChild(card);
             document.body.appendChild(ov);
         });
@@ -860,9 +907,27 @@ class TelegramBotExtension {
                 console.warn('[TelegramBot] Local fs read unavailable in browser, falling back to file picker:', e.message);
             }
             if (!localUploaded) {
-                // In web browser (kblock.kittenbot.cc), browsers block silent disk reads -> open picker
-                value = await this._pickFile(acceptMap[mediaParam] || '*/*');
-                if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+                // 1) Check in-memory path cache (previously picked path -> zero popup!)
+                const origPath = value;
+                const baseName = origPath.split('/').pop().split('\\').pop();
+                if (this._fileCache && this._fileCache[origPath]) {
+                    value = this._fileCache[origPath];
+                } else if (this._dirHandle) {
+                    // 2) Check previously authorized Chrome folder handle -> auto-read any file in folder!
+                    const fromDir = await this._readFileFromDir(this._dirHandle, baseName);
+                    if (fromDir) {
+                        value = fromDir;
+                    } else {
+                        value = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
+                        if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+                        this._fileCache[origPath] = value;
+                    }
+                } else {
+                    // 3) First time in web browser -> ask user to authorize folder once OR pick single file
+                    value = await this._pickFile(acceptMap[mediaParam] || '*/*', origPath);
+                    if (!value) { console.log('[TelegramBot] File picker cancelled'); return; }
+                    this._fileCache[origPath] = value;
+                }
             }
         }
         // If field is empty or still has the default placeholder -> open file picker
