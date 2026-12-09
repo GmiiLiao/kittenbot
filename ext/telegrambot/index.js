@@ -351,7 +351,29 @@ class TelegramBotExtension {
         this._cbCounter = 0;
         this._fileCache = {};
         this._dirHandle = null;
+        this._os = this._detectOS();
+        this._filePlaceholder = this._defaultFileHint();
         this._setupGeneratorHooks();
+    }
+
+    _detectOS () {
+        try {
+            if (typeof process !== 'undefined' && process.platform) {
+                if (process.platform === 'win32') return 'win';
+                if (process.platform === 'darwin') return 'mac';
+                return 'linux';
+            }
+            const ua = (typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '';
+            if (/Win/i.test(ua)) return 'win';
+            if (/Mac/i.test(ua)) return 'mac';
+        } catch (e) {}
+        return 'linux';
+    }
+
+    _defaultFileHint () {
+        if (this._os === 'win') return 'C:\\Users\\user\\Desktop\\photo.jpg 或 https://...';
+        if (this._os === 'mac') return '/Users/user/Desktop/photo.jpg 或 https://...';
+        return '/home/user/photo.jpg 或 https://...';
     }
 
     // ─── MicroPython Code Generation & Hardware Board Integration ──────────────
@@ -739,7 +761,8 @@ class TelegramBotExtension {
                         const fileObj = await this._readFileFromDir(dh, baseName);
                         if (fileObj) {
                             cleanup();
-                            resolve({ file: fileObj, displayPath: targetPath || (dh.name + '/' + baseName) });
+                            const sep = this._os === 'win' ? '\\' : '/';
+                            resolve({ file: fileObj, displayPath: targetPath || (dh.name + sep + baseName) });
                         } else {
                             hint.textContent = `在該資料夾中找不到「${baseName}」，請確認選對資料夾或直接點「瀏覽單一檔案」。`;
                             hint.style.color = '#D93025';
@@ -920,7 +943,7 @@ class TelegramBotExtension {
             video_note: 'video/mp4', thumb: 'image/*'
         };
         let value = String(mediaValue || '').trim();
-        const isPlaceholder = !value || value === 'https://example.com/file' || value === 'https://... 或 /flash/photo.jpg';
+        const isPlaceholder = !value || value === 'https://example.com/file' || value === this._filePlaceholder || value.includes(' 或 https://...');
         const isUrl = /^https?:\/\//i.test(value);
         const isLocalPath = !isPlaceholder && !isUrl && !value.startsWith('data:') && (
             value.startsWith('/') || value.startsWith('~/') || value.startsWith('./') ||
@@ -1219,7 +1242,7 @@ class TelegramBotExtension {
                         },
                         FILE: {
                             type: ArgumentType.STRING,
-                            defaultValue: 'https://... 或 /flash/photo.jpg'
+                            defaultValue: this._filePlaceholder
                         },
                         CHATID: {
                             type: ArgumentType.STRING,
