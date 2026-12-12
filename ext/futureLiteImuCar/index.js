@@ -10,9 +10,10 @@ const EXT_ID = 'futureLiteImuCar';
 const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#0077B6"/><circle cx="64" cy="64" r="44" fill="#0A192F" stroke="#00E5FF" stroke-width="6"/><polygon points="64,22 50,78 64,68 78,78" fill="#FFD60A"/><circle cx="64" cy="64" r="6" fill="#FFFFFF"/></svg>';
 const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
+const MPY_VER = 32;
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=31",
+  ` _v=${MPY_VER}`,
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -169,7 +170,7 @@ const MPY_METHODS = {
     "  r=math.radians(float(dir_deg));vy=sp*math.cos(r);vx=sp*math.sin(r)",
     "  base=[vy+vx,vy-vx,vy-vx,vy+vx] if s.mec else [vy,vy]",
     "  cw=[c,-c,c,-c] if s.mec else [c,-c]",
-    "  if sync and s.p[0] is not None:",
+    "  if sync and s.mec and abs(er)<4.0 and s.p[0] is not None:",
     "   mb=max([abs(x) for x in base]+[1.0]);rt=[x/mb for x in base];ds=[s.a[i]-s.a0[i] for i in range(len(base))]",
     "   dn=sum([x*x for x in rt])",
     "   if dn>1e-3:",
@@ -183,7 +184,7 @@ const MPY_METHODS = {
     "  if v==0 or sp==0:return",
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.car_reset('encoders');s.iy=s.le=0.0",
-    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.get_yaw(False)+float(target_yaw)",
+    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.get_yaw(False)+float(target_yaw);s.ty=ty",
     "  wd_r=s.wd/6.6;v_cm=(sp/360.0)*s.wc;t_lag=(0.095 if s.mec else 0.065)*(0.65+0.35*wd_r)",
     "  bz=max(2.5,v_cm*t_lag*2.0+(v_cm*v_cm)/(2.0*max(80.0,135.0/(wd_r*wd_r))))",
     "  ms_min=max(38.0,min(90.0,sp*0.22));acc=1600.0/max(0.7,wd_r);csp=min(sp,max(65.0,ms_min))",
@@ -527,7 +528,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==29)\r\n", 2000);
+        const check = await board.repl.execLine(`print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==${MPY_VER})\r\n`, 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
