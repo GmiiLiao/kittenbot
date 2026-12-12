@@ -1,22 +1,21 @@
-/* 未來板 (FutureBoard ESP32) + 方糖盒 (SugarBox) 雙輪差速 / 四輪麥克納姆輪航向車控擴展插件 v2.3.0
+/* 未來板 (FutureBoard ESP32) + 方糖盒 (SugarBox) 雙輪差速 / 四輪麥克納姆輪航向車控擴展插件 v2.0.0
  * 支援：
  *   1. 雙輪差速車 (2WD) 與 四輪麥克納姆輪全向車 (4WD Mecanum，支援前進/後退/左右平移/斜向/任意角度向量移動＋航向鎖定)
  *   2. 串列編碼馬達 ID 1~8 號全支援
- *   3. 輪直徑與慣性前饋煞車補償 + 馬達同步跟隨修正，高速 (420~650 度/秒) 到位即轉即走不衝過頭
+ *   3. 下拉選單精簡整合為 9 顆積木，同時支援線上即時互動 (REPL) 與離線 MicroPython 按需精簡轉碼上傳
  */
 const EXT_ID = 'futureSugarBoxCar';
 
 const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#0B7A6B"/><circle cx="64" cy="64" r="44" fill="#072227" stroke="#4AE2C0" stroke-width="6"/><polygon points="64,22 50,78 64,68 78,78" fill="#FFD60A"/><circle cx="64" cy="64" r="6" fill="#FFFFFF"/></svg>';
 const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
-const MPY_VER = 34;
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  ` _v=${MPY_VER}`,
+  " _v=27",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
-  "  s.kpy,s.kiy,s.kdy,s.kpe=6.0,0.08,1.5,2.2;s.yz=s.ho=s.fy=s.iy=s.le=s.ty=0.0"
+  "  s.kpy,s.kiy,s.kdy,s.kpe=6.0,0.08,1.5,2.2;s.yz=s.ho=s.fy=s.iy=s.le=0.0"
 ];
 const MPY_FOOTER = ["_kb_sb_car=_KBSugarBoxHeadingCar()"];
 const MPY_METHODS = {
@@ -68,7 +67,7 @@ const MPY_METHODS = {
     "  try:",
     "   if s.em is not None:",
     "    for i,mid in enumerate(s.ids):",
-    "     pv=s.em.get_position(mid);time.sleep_ms(4)",
+    "     pv=s.em.get_position(mid);time.sleep_ms(6)",
     "     if pv is not None:",
     "      pv=float(pv)",
     "      if s.p[i] is None:s.p[i]=pv",
@@ -95,7 +94,7 @@ const MPY_METHODS = {
     "  if a in ('heading','both'):",
     "   al,ar=s._lr();s.ho=al-ar;ss=sc=0.0",
     "   for _ in range(5):h=s._rh();ss+=math.sin(math.radians(h));sc+=math.cos(math.radians(h));time.sleep_ms(10)",
-    "   s.yz=math.degrees(math.atan2(ss,sc))%360.0;s.fy=s.iy=s.le=s.ty=0.0",
+    "   s.yz=math.degrees(math.atan2(ss,sc))%360.0;s.fy=s.iy=s.le=0.0",
     "  if a in ('encoders','both'):",
     "   s.a0=[x for x in s.a]"
   ]},
@@ -149,7 +148,7 @@ const MPY_METHODS = {
     "  if s.em is not None:",
     "   for i,mid in enumerate(s.ids):",
     "    v=int(float(spds[i])*sc*s.dirs[i])",
-    "    s.em.set_speed(mid,v,0);time.sleep_ms(4)",
+    "    s.em.set_speed(mid,v,0);time.sleep_ms(6)",
     "  elif s.ml is not None:",
     "   s.ml.run(speed=(float(spds[0])*sc*s.dirs[0])/6.0)",
     "   s.mr.run(speed=(float(spds[1])*sc*s.dirs[1])/6.0)"
@@ -158,27 +157,19 @@ const MPY_METHODS = {
     " def sb_stop(s):",
     "  import time",
     "  if s.em is not None:",
-    "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(2)",
+    "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(6)",
     "  elif s.ml is not None:s.ml.stop();s.mr.stop()"
   ]},
   sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels', 'sb_stop', '_w'], code: [
-    " def sb_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240,sync=False):",
+    " def sb_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
     "  import math",
-    "  sp=float(speed_dps)",
-    "  if sp==0:s.sb_stop();return",
+    "  if float(speed_dps)==0:s.sb_stop();return",
     "  s._upd()",
     "  ey=s._w(float(target_yaw)-s.sb_get_fused_yaw(False));s.iy=max(-120.0,min(120.0,s.iy+ey));dy=ey-s.le;s.le=ey",
-    "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(sp)*0.65);c=max(-mc,min(mc,c))",
-    "  r=math.radians(float(dir_deg));vy=sp*math.cos(r);vx=sp*math.sin(r)",
-    "  base=[vy+vx,vy-vx,vy-vx,vy+vx] if s.mec else [vy,vy]",
-    "  cw=[c,-c,c,-c] if s.mec else [c,-c]",
-    "  if sync and s.mec and abs(ey)<4.0:",
-    "   mb=max([abs(x) for x in base]+[1.0]);rt=[x/mb for x in base];ds=[s.a[i]-s.a0[i] for i in range(len(base))]",
-    "   dn=sum([x*x for x in rt])",
-    "   if dn>1e-3:",
-    "    pv=sum([ds[i]*rt[i] for i in range(len(base))])/dn;sm=min(55.0,abs(sp)*0.25)",
-    "    for i in range(len(base)):cw[i]+=max(-sm,min(sm,1.8*(pv*rt[i]-ds[i])))",
-    "  s._set_wheels([base[i]+cw[i] for i in range(len(base))])"
+    "  c=s.kpy*ey+s.kiy*s.iy+s.kdy*dy;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
+    "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
+    "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
+    "  else:s._set_wheels([vy+c,vy-c])"
   ]},
   sb_move: { deps: ['sb_reset', '_dxy', 'sb_step', 'sb_stop', '_upd', 'sb_get_fused_yaw'], code: [
     " def sb_move(s,yaw_mode='abs',target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
@@ -186,70 +177,54 @@ const MPY_METHODS = {
     "  if v==0 or sp==0:return",
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.sb_reset('encoders');s.iy=s.le=0.0",
-    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.sb_get_fused_yaw(False)+float(target_yaw);s.ty=ty",
-    "  wd_r=s.wd/6.6;v_cm=(sp/360.0)*s.wc;t_lag=(0.095 if s.mec else 0.065)*(0.65+0.35*wd_r)",
-    "  bz=max(2.5,v_cm*t_lag*2.0+(v_cm*v_cm)/(2.0*max(80.0,135.0/(wd_r*wd_r))))",
-    "  ms_min=max(38.0,min(90.0,sp*0.22));acc=1600.0/max(0.7,wd_r);csp=min(sp,max(65.0,ms_min))",
+    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.sb_get_fused_yaw(False)+float(target_yaw)",
     "  try:",
     "   if str(unit)=='sec':",
-    "    ms=int(v*1000.0);t0=lt=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:",
-    "     now=time.ticks_ms();dt=max(0.01,time.ticks_diff(now,lt)/1000.0);lt=now",
-    "     csp=min(sp,csp+acc*dt);s.sb_step(ty,dg,csp,True);time.sleep_ms(2)",
+    "    ms=int(v*1000.0);t0=time.ticks_ms()",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(ty,dg,sp);time.sleep_ms(10)",
     "   else:",
-    "    ltr=0.0;lt=time.ticks_ms();vm=0.0",
     "    while True:",
-    "     now=time.ticks_ms();dt=max(0.01,time.ticks_diff(now,lt)/1000.0);lt=now",
     "     dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
-    "     vm=0.6*((tr-ltr)/dt)+0.4*vm;ltr=tr",
-    "     rm=v-tr;rm_p=rm-max(0.0,vm)*t_lag",
-    "     if rm<=0.18 or (rm_p<=0.0 and rm<=max(1.0,min(3.5,vm*t_lag*1.2))):break",
-    "     tsp=sp if rm_p>=bz else max(ms_min,sp*math.sqrt(max(0.0,rm_p)/bz))",
-    "     csp=min(tsp,csp+acc*dt) if tsp>csp else tsp",
-    "     s.sb_step(ty,dg,csp,True);time.sleep_ms(2)",
+    "     rm=v-tr",
+    "     if rm<=0.25:break",
+    "     s.sb_step(ty,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
   ]},
   sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels', '_w'], code: [
     " def sb_turn(s,mode='abs',deg=90,max_dps=200,tol=0.35,timeout_ms=5000):",
-    "  import math,time;s._upd();m=str(mode);cur=s.sb_get_fused_yaw(False);d=float(deg)",
+    "  import time;s._upd();m=str(mode);cur=s.sb_get_fused_yaw(False);d=float(deg)",
     "  if m=='abs':ty=cur+s._w(d-cur)",
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
     "  else:ty=cur+d",
-    "  s.ty=ty;mr=max(50.0,min(700.0,abs(float(max_dps))))",
-    "  k_geo=s.wd/max(1.0,s.ax*s.tg);wd_r=s.wd/6.6",
-    "  alpha_r=160.0/max(0.6,wd_r*wd_r);kd_w=0.085*wd_r;acc=1200.0/max(0.7,wd_r)",
-    "  tout=max(int(timeout_ms),int((abs(ty-cur)/max(10.0,mr*k_geo))*2200.0+3000.0))",
-    "  pol=[1.0,-1.0,1.0,-1.0] if s.mec else [1.0,-1.0];n=len(pol);a0=[s.a[i] for i in range(n)]",
-    "  t0=lt=time.ticks_ms();t_fine=None;ly=cur;le=ty-cur;om=0.0;csp=0.0",
+    "  mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms()",
+    "  if s.em is not None:",
+    "   for _ in range(3):",
+    "    s._upd();er=ty-s.sb_get_fused_yaw(False)",
+    "    if abs(er)<=float(tol):break",
+    "    wdeg=int(round(abs(er)*(s.ax/s.wd)*s.tg))",
+    "    if wdeg<1:break",
+    "    sp=int(max(55.0,min(mr,abs(er)*4.5+35.0)));sgn=1 if er>0 else -1",
+    "    try:",
+    "     signs=[1,-1,1,-1] if s.mec else [1,-1]",
+    "     for i,mid in enumerate(s.ids):s.em.set_mode(2,mid);time.sleep_ms(4)",
+    "     for i,mid in enumerate(s.ids):s.em.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(5)",
+    "     wt=int((wdeg/float(sp))*1000.0)+140;w0=time.ticks_ms()",
+    "     while time.ticks_diff(time.ticks_ms(),w0)<wt:s._upd();time.sleep_ms(12)",
+    "    except Exception:break",
+    "  ok=0;le=0.0;it=0.0",
     "  try:",
-    "   while time.ticks_diff(time.ticks_ms(),t0)<tout:",
-    "    s._upd();now=time.ticks_ms();dt=max(0.01,time.ticks_diff(now,lt)/1000.0);lt=now",
-    "    cy=s.sb_get_fused_yaw(False);om=0.6*((cy-ly)/dt)+0.4*om;ly=cy",
-    "    er=ty-cy;ae=abs(er)",
-    "    if ae<=float(tol) and abs(om)<=15.0:s.sb_stop();break",
-    "    if er*le<0:",
-    "     s.sb_stop();time.sleep_ms(30);s._upd();cy=s.sb_get_fused_yaw(False);ly=cy;om=0.0;er=ty-cy;ae=abs(er);csp=0.0",
-    "     if ae<=0.6:break",
-    "     if ae<=1.5 and t_fine is None:t_fine=time.ticks_ms()",
-    "    le=er",
-    "    if ae<=1.2 and abs(om)<=20.0:",
-    "     if t_fine is None:t_fine=time.ticks_ms()",
-    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=260:break",
-    "    sgn=1.0 if er>0 else -1.0",
-    "    w_mag=9.0*ae if ae<=4.0 else math.sqrt(2.0*alpha_r*ae)",
-    "    u=(sgn*w_mag-kd_w*om)/max(0.15,k_geo)",
-    "    if abs(u)>mr:u=mr if u>0 else -mr",
-    "    if u*er>0 and abs(u)<22.0:u=22.0*sgn",
-    "    if abs(u)>abs(csp) and u*csp>=0:",
-    "     lim=abs(csp)+acc*dt",
-    "     if abs(u)>lim:u=lim if u>0 else -lim",
-    "    csp=u",
-    "    if ae>4.0:",
-    "     prog=[(s.a[i]-a0[i])*pol[i] for i in range(n)];pa=sum(prog)/n;sm=min(50.0,abs(u)*0.25)",
-    "     spds=[(u+max(-sm,min(sm,2.0*(pa-prog[i]))))*pol[i] for i in range(n)]",
-    "    else:spds=[u*pol[i] for i in range(n)]",
-    "    s._set_wheels(spds);time.sleep_ms(2)",
+    "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
+    "    s._upd();er=ty-s.sb_get_fused_yaw(False);dr=er-le;le=er",
+    "    if abs(er)<=float(tol):",
+    "     s.sb_stop();ok+=1",
+    "     if ok>=2:break",
+    "    else:",
+    "     ok=0;it=max(-30.0,min(30.0,it+er));sp=max(42.0,min(mr,abs(4.8*er+0.35*it+1.2*dr)))",
+    "     sgn=1.0 if er>0 else -1.0",
+    "     if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
+    "     else:s._set_wheels([sp*sgn,-sp*sgn])",
+    "    time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
   ]}
 };
@@ -527,7 +502,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine(`print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==${MPY_VER})\r\n`, 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==27)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
