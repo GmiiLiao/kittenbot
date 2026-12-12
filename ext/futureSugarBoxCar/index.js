@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=27",
+  " _v=28",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -197,34 +197,36 @@ const MPY_METHODS = {
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
     "  else:ty=cur+d",
-    "  mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms()",
-    "  if s.em is not None:",
-    "   for _ in range(3):",
-    "    s._upd();er=ty-s.sb_get_fused_yaw(False)",
-    "    if abs(er)<=float(tol):break",
-    "    wdeg=int(round(abs(er)*(s.ax/s.wd)*s.tg))",
-    "    if wdeg<1:break",
-    "    sp=int(max(55.0,min(mr,abs(er)*4.5+35.0)));sgn=1 if er>0 else -1",
-    "    try:",
-    "     signs=[1,-1,1,-1] if s.mec else [1,-1]",
-    "     for i,mid in enumerate(s.ids):s.em.set_mode(2,mid);time.sleep_ms(4)",
-    "     for i,mid in enumerate(s.ids):s.em.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(5)",
-    "     wt=int((wdeg/float(sp))*1000.0)+140;w0=time.ticks_ms()",
-    "     while time.ticks_diff(time.ticks_ms(),w0)<wt:s._upd();time.sleep_ms(12)",
-    "    except Exception:break",
-    "  ok=0;le=0.0;it=0.0",
+    "  mr=max(60.0,min(500.0,abs(float(max_dps))));t0=time.ticks_ms();signs=[1,-1,1,-1] if s.mec else [1,-1]",
+    "  def _pos_step(er_val,spd_cap,extra_ms):",
+    "   wdeg=int(round(abs(er_val)*(s.ax/s.wd)*s.tg))",
+    "   if wdeg<1:return",
+    "   sp=int(max(45.0,min(spd_cap,abs(er_val)*12.0+40.0)));sgn=1 if er_val>0 else -1",
+    "   for mid in s.ids:s.em.set_mode(2,mid);time.sleep_ms(3)",
+    "   for i,mid in enumerate(s.ids):s.em.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(4)",
+    "   wt=int((wdeg/float(sp))*1000.0)+extra_ms;w0=time.ticks_ms();pc=s.sb_get_fused_yaw(False);st=0",
+    "   while time.ticks_diff(time.ticks_ms(),w0)<wt:",
+    "    s._upd();c=s.sb_get_fused_yaw(False)",
+    "    if abs(ty-c)<=float(tol):break",
+    "    if time.ticks_diff(time.ticks_ms(),w0)>wt*0.45:",
+    "     if abs(c-pc)<0.06:st+=1",
+    "     else:st=0",
+    "     if st>=2:break",
+    "    pc=c;time.sleep_ms(8)",
     "  try:",
-    "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
+    "   if s.em is not None:",
+    "    er=ty-s.sb_get_fused_yaw(False)",
+    "    if abs(er)>float(tol):_pos_step(er,mr,50)",
+    "    s._upd();er=ty-s.sb_get_fused_yaw(False)",
+    "    if abs(er)>float(tol):_pos_step(er,min(mr,160.0),35)",
+    "   t_tr=time.ticks_ms();le=0.0",
+    "   while time.ticks_diff(time.ticks_ms(),t_tr)<160 and time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
     "    s._upd();er=ty-s.sb_get_fused_yaw(False);dr=er-le;le=er",
-    "    if abs(er)<=float(tol):",
-    "     s.sb_stop();ok+=1",
-    "     if ok>=2:break",
-    "    else:",
-    "     ok=0;it=max(-30.0,min(30.0,it+er));sp=max(42.0,min(mr,abs(4.8*er+0.35*it+1.2*dr)))",
-    "     sgn=1.0 if er>0 else -1.0",
-    "     if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
-    "     else:s._set_wheels([sp*sgn,-sp*sgn])",
-    "    time.sleep_ms(10)",
+    "    if abs(er)<=float(tol):break",
+    "    sp=max(18.0,min(mr,abs(5.5*er+1.0*dr)));sgn=1.0 if er>0 else -1.0",
+    "    if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
+    "    else:s._set_wheels([sp*sgn,-sp*sgn])",
+    "    time.sleep_ms(8)",
     "  finally:s.sb_stop();s._upd()"
   ]}
 };
@@ -502,7 +504,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==27)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==28)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');

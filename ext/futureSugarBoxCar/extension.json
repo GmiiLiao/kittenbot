@@ -2,7 +2,7 @@
   "id": "futureSugarBoxCar",
   "name": "方糖盒航向車控",
   "extensionId": "futureSugarBoxCar",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "describe": "未來板+方糖盒 雙輪差速車 / 四輪麥克納姆輪全向車 (支援1-8號編碼馬達、航向鎖定直線/平移/斜移與精準轉向，9顆下拉精簡積木＋按需精簡代碼生成)",
   "type": "scratch3",
   "image": "icon.png",
