@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=29",
+  " _v=30",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -157,7 +157,7 @@ const MPY_METHODS = {
     " def sb_stop(s):",
     "  import time",
     "  if s.em is not None:",
-    "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(6)",
+    "   for mid in s.ids:s.em.set_speed(mid,0,0);time.sleep_ms(2)",
     "  elif s.ml is not None:s.ml.stop();s.mr.stop()"
   ]},
   sb_step: { deps: ['_upd', 'sb_get_fused_yaw', '_set_wheels', 'sb_stop', '_w'], code: [
@@ -178,40 +178,48 @@ const MPY_METHODS = {
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.sb_reset('encoders');s.iy=s.le=0.0",
     "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.sb_get_fused_yaw(False)+float(target_yaw)",
+    "  bz=max(2.5,sp*0.014);ms_min=max(45.0,sp*0.26)",
     "  try:",
     "   if str(unit)=='sec':",
     "    ms=int(v*1000.0);t0=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(ty,dg,sp);time.sleep_ms(10)",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(ty,dg,sp);time.sleep_ms(2)",
     "   else:",
     "    while True:",
     "     dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
     "     rm=v-tr",
-    "     if rm<=0.25:break",
-    "     s.sb_step(ty,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
+    "     if rm<=0.18:break",
+    "     cur_sp=sp if rm>=bz else max(ms_min,sp*math.sqrt(rm/bz))",
+    "     s.sb_step(ty,dg,cur_sp);time.sleep_ms(2)",
     "  finally:s.sb_stop();s._upd()"
   ]},
   sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels', '_w'], code: [
-    " def sb_turn(s,mode='abs',deg=90,max_dps=200,tol=0.25,timeout_ms=6000):",
-    "  import time;s._upd();m=str(mode);cur=s.sb_get_fused_yaw(False);d=float(deg)",
+    " def sb_turn(s,mode='abs',deg=90,max_dps=200,tol=0.3,timeout_ms=5000):",
+    "  import math,time;s._upd();m=str(mode);cur=s.sb_get_fused_yaw(False);d=float(deg)",
     "  if m=='abs':ty=cur+s._w(d-cur)",
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
     "  else:ty=cur+d",
-    "  mr=max(50.0,min(550.0,abs(float(max_dps))));t0=time.ticks_ms();t_fine=None;le=ty-cur",
+    "  mr=max(50.0,min(650.0,abs(float(max_dps))));t0=time.ticks_ms();t_fine=None;le=ty-cur",
     "  try:",
     "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
-    "    s._upd();er=ty-s.sb_get_fused_yaw(False);dr=er-le;le=er;ae=abs(er)",
-    "    if ae<=float(tol):break",
+    "    s._upd();er=ty-s.sb_get_fused_yaw(False);ae=abs(er)",
+    "    if ae<=float(tol):",
+    "     s.sb_stop();break",
+    "    if (er*le<0) and ae<=1.5:",
+    "     s.sb_stop();time.sleep_ms(12);s._upd();er=ty-s.sb_get_fused_yaw(False);ae=abs(er)",
+    "     if ae<=0.5:break",
+    "     if t_fine is None:t_fine=time.ticks_ms()",
+    "    le=er",
     "    if ae<=3.0:",
     "     if t_fine is None:t_fine=time.ticks_ms()",
-    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=200:break",
-    "     sp=max(14.0,min(65.0,abs(10.0*er+1.8*dr)))",
+    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=120:break",
+    "     sp=max(20.0,min(110.0,32.0*ae))",
     "    else:",
-    "     sp=max(32.0,min(mr,abs(7.5*er+1.2*dr)))",
+    "     sp=max(55.0,min(mr,52.0*math.sqrt(ae)))",
     "    sgn=1.0 if er>0 else -1.0",
     "    if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
     "    else:s._set_wheels([sp*sgn,-sp*sgn])",
-    "    time.sleep_ms(4)",
+    "    time.sleep_ms(2)",
     "  finally:s.sb_stop();s._upd()"
   ]}
 };
@@ -489,7 +497,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==29)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==30)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');

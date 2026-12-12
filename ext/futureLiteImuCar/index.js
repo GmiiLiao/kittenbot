@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=28",
+  " _v=29",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -156,7 +156,7 @@ const MPY_METHODS = {
     " def stop_car(s):",
     "  if s.motor is None:return",
     "  import time",
-    "  for mid in s.ids:s.motor.set_speed(mid,0,0);time.sleep_ms(5)"
+    "  for mid in s.ids:s.motor.set_speed(mid,0,0);time.sleep_ms(2)"
   ]},
   car_step: { deps: ['_upd', 'get_yaw', '_set_wheels', 'stop_car', '_w'], code: [
     " def car_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
@@ -176,10 +176,11 @@ const MPY_METHODS = {
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.car_reset('encoders');s.iy=s.le=0.0",
     "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.get_yaw(False)+float(target_yaw)",
+    "  bz=max(2.5,sp*0.014);ms_min=max(45.0,sp*0.26)",
     "  try:",
     "   if u in ('sec','ms'):",
     "    ms=int(v*1000.0) if u=='sec' else int(v);t0=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(12)",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(2)",
     "   else:",
     "    dist_cm=v/10.0 if u=='mm' else v",
     "    s._upd()",
@@ -187,16 +188,17 @@ const MPY_METHODS = {
     "     while True:",
     "      s._upd();dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
     "      rm=dist_cm-tr",
-    "      if rm<=0.25:break",
-    "      s.car_step(ty,dg,sp*min(1.0,max(0.35,rm/4.0)));time.sleep_ms(12)",
+    "      if rm<=0.18:break",
+    "      cur_sp=sp if rm>=bz else max(ms_min,sp*math.sqrt(rm/bz))",
+    "      s.car_step(ty,dg,cur_sp);time.sleep_ms(2)",
     "    else:",
     "     ms=int((dist_cm/((sp/360.0)*s.wc))*1000.0);t0=time.ticks_ms()",
-    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(12)",
+    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(2)",
     "  finally:s.stop_car();s._upd()"
   ]},
   car_turn: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', '_set_wheels', '_w'], code: [
-    " def car_turn(s,mode='abs',deg=90,max_speed_dps=220,tol=0.25,timeout_ms=6000):",
-    "  import time;s._upd();m=str(mode);cur=s.get_yaw(False);d=float(deg)",
+    " def car_turn(s,mode='abs',deg=90,max_speed_dps=220,tol=0.3,timeout_ms=5000):",
+    "  import math,time;s._upd();m=str(mode);cur=s.get_yaw(False);d=float(deg)",
     "  if m=='abs':ty=cur+s._w(d-cur)",
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
@@ -204,18 +206,24 @@ const MPY_METHODS = {
     "  s.ty=ty;ms=max(50.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms();t_fine=None;le=ty-cur",
     "  try:",
     "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
-    "    s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);dr=er-le;le=er;ae=abs(er)",
-    "    if ae<=float(tol):break",
+    "    s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);ae=abs(er)",
+    "    if ae<=float(tol):",
+    "     s.stop_car();break",
+    "    if (er*le<0) and ae<=1.5:",
+    "     s.stop_car();time.sleep_ms(12);s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);ae=abs(er)",
+    "     if ae<=0.5:break",
+    "     if t_fine is None:t_fine=time.ticks_ms()",
+    "    le=er",
     "    if ae<=3.0:",
     "     if t_fine is None:t_fine=time.ticks_ms()",
-    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=200:break",
-    "     sp=max(14.0,min(65.0,abs(10.0*er+1.8*dr)))",
+    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=120:break",
+    "     sp=max(20.0,min(110.0,32.0*ae))",
     "    else:",
-    "     sp=max(32.0,min(ms,abs(7.5*er+1.2*dr)))",
+    "     sp=max(55.0,min(ms,52.0*math.sqrt(ae)))",
     "    sgn=1.0 if er>0 else -1.0",
     "    if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
     "    else:s._set_wheels([sp*sgn,-sp*sgn])",
-    "    time.sleep_ms(4)",
+    "    time.sleep_ms(2)",
     "  finally:s.stop_car();s._upd()"
   ]}
 };
@@ -491,7 +499,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==28)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==29)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
