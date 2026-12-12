@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=25",
+  " _v=26",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -506,7 +506,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==25)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==26)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -662,32 +662,32 @@ class FutureLiteImuCarExtension {
       ],
       menus: {
         UART_PORT: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: 'uart0 (GPIO44/43)', value: 'uart0' },
             { text: 'uart1', value: 'uart1' }
           ]
         },
         MOTOR_ID: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: ['1', '2', '3', '4', '5', '6', '7', '8']
         },
         DIR_SIGN: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '逆時針 (-1)', value: '-1' },
             { text: '順時針 (+1)', value: '1' }
           ]
         },
         YAW_SIGN_MENU: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '正向 (+1)', value: '1' },
             { text: '反向 (-1)', value: '-1' }
           ]
         },
         LITE_HEADING_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '板載 6軸IMU 陀螺儀 (推薦)', value: '0' },
             { text: '編碼器差速航向', value: '1' },
@@ -695,7 +695,7 @@ class FutureLiteImuCarExtension {
           ]
         },
         RESET_ACT: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '同時重置航向角(0°)與距離(0cm)', value: 'both' },
             { text: '靜置校準 6軸IMU 並歸零', value: 'cal_all' },
@@ -704,14 +704,14 @@ class FutureLiteImuCarExtension {
           ]
         },
         YAW_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '絕對航向', value: 'abs' },
             { text: '相對航向 (目前+)', value: 'rel' }
           ]
         },
         MOVE_DIR: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '前進 (0°)', value: '0' },
             { text: '後退 (180°)', value: '180' },
@@ -724,7 +724,7 @@ class FutureLiteImuCarExtension {
           ]
         },
         MOVE_UNIT: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: 'cm (距離)', value: 'cm' },
             { text: 'mm (距離)', value: 'mm' },
@@ -733,7 +733,7 @@ class FutureLiteImuCarExtension {
           ]
         },
         TURN_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '相對右轉 (順時針)', value: 'right' },
             { text: '相對左轉 (逆時針)', value: 'left' },
@@ -742,7 +742,7 @@ class FutureLiteImuCarExtension {
           ]
         },
         METRIC: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '主航向角 Yaw (°)', value: 'yaw' },
             { text: 'IMU 航向角 (°)', value: 'imu_yaw' },

@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=26",
+  " _v=27",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -502,7 +502,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==26)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==27)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -655,25 +655,25 @@ class FutureSugarBoxCarExtension {
       ],
       menus: {
         DIR_SIGN: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '逆時針 (-1)', value: '-1' },
             { text: '順時針 (+1)', value: '1' }
           ]
         },
         SB_EM_PORT: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: ['1', '2', '3', '4', '5', '6', '7', '8']
         },
         SB_COMP_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '零飄移編碼器差速 (推薦)', value: '0' },
             { text: '羅盤+編碼器融合', value: '1' }
           ]
         },
         SB_RESET: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '同時重置航向角(0°)與距離(0cm)', value: 'both' },
             { text: '僅重置航向角基準為 0°', value: 'heading' },
@@ -681,14 +681,14 @@ class FutureSugarBoxCarExtension {
           ]
         },
         SB_YAW_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '絕對航向', value: 'abs' },
             { text: '相對航向 (目前+)', value: 'rel' }
           ]
         },
         SB_MOVE_DIR: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '前進 (0°)', value: '0' },
             { text: '後退 (180°)', value: '180' },
@@ -701,14 +701,14 @@ class FutureSugarBoxCarExtension {
           ]
         },
         SB_MOVE_UNIT: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: 'cm (距離)', value: 'cm' },
             { text: '秒 (時間)', value: 'sec' }
           ]
         },
         SB_TURN_MODE: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '相對右轉 (順時針)', value: 'right' },
             { text: '相對左轉 (逆時針)', value: 'left' },
@@ -717,7 +717,7 @@ class FutureSugarBoxCarExtension {
           ]
         },
         SB_METRIC: {
-          acceptReporters: true,
+          acceptReporters: false,
           items: [
             { text: '融合航向角 Yaw (°)', value: 'fused_yaw' },
             { text: '編碼器差速航向角 (°)', value: 'enc_yaw' },
