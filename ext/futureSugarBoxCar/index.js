@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=25",
+  " _v=26",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -322,12 +322,20 @@ class FutureSugarBoxCarExtension {
     try {
       if (tb.inputList) {
         for (const inp of tb.inputList) {
-          for (const f of (inp.fieldRow || [])) {
-            if (f && typeof f.getValue === 'function') {
-              const v = f.getValue();
+          const fields = inp.fieldRow || [];
+          // First pass: prefer actual dropdown fields (with menuGenerator_ or getOptions)
+          for (const f of fields) {
+            if (f && (f.menuGenerator_ || typeof f.getOptions === 'function')) {
+              const v = typeof f.getValue === 'function' ? f.getValue() : f.value_;
               if (v !== undefined && v !== null && String(v) !== 'undefined') return v;
             }
-            if (f && f.value_ !== undefined && f.value_ !== null && String(f.value_) !== 'undefined') return f.value_;
+          }
+          // Second pass: any named field
+          for (const f of fields) {
+            if (f && f.name) {
+              const v = typeof f.getValue === 'function' ? f.getValue() : f.value_;
+              if (v !== undefined && v !== null && String(v) !== 'undefined') return v;
+            }
           }
         }
       }
@@ -335,27 +343,38 @@ class FutureSugarBoxCarExtension {
     return null;
   }
 
+  _extractNum(v) {
+    if (this._isInvalidCode(v)) return null;
+    const s = String(v).trim();
+    if (/^-?\d+(\.\d+)?$/.test(s)) return s;
+    const m = s.match(/-?\d+(\.\d+)?/);
+    return m ? m[0] : null;
+  }
+
   _isInvalidCode(v) {
     if (v === undefined || v === null) return true;
     const s = String(v).trim();
-    return !s || s === 'undefined' || s === '(undefined)' || s === 'null' || s === '(null)' || s === 'NaN';
+    return !s || s === 'undefined' || s === '(undefined)' || s === 'null' || s === '(null)' || s === 'NaN' || s === 'ID';
   }
 
   _getNumArg(gen, block, name, defVal) {
     if (block && block.getField && block.getField(name)) {
       const fv = block.getFieldValue(name);
-      if (!this._isInvalidCode(fv)) return String(fv);
+      const n = this._extractNum(fv);
+      if (n !== null) return n;
     }
     if (block && block.getInputTargetBlock) {
       const tb = block.getInputTargetBlock(name);
       if (tb) {
         if (tb.type && tb.type.includes('_menu_')) {
           const mv = this._readMenuVal(tb);
-          if (!this._isInvalidCode(mv)) return String(mv);
+          const n = this._extractNum(mv);
+          if (n !== null) return n;
+          return String(defVal);
         }
         if (tb.type === 'math_number' && typeof tb.getFieldValue === 'function') {
-          const nv = tb.getFieldValue('NUM');
-          if (!this._isInvalidCode(nv)) return String(nv);
+          const n = this._extractNum(tb.getFieldValue('NUM'));
+          if (n !== null) return n;
         }
       }
     }
@@ -483,7 +502,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==25)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==26)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -532,7 +551,7 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbCarInit',
           blockType: 'command',
-          text: '初始化 雙輪差速車 左輪[L_PORT]([L_DIR]) 右輪[R_PORT]([R_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
+          text: '初始化 雙輪差速車 左輪ID[L_PORT]([L_DIR]) 右輪ID[R_PORT]([R_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
           arguments: {
             L_PORT: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '1' },
             L_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
@@ -547,7 +566,7 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbMecanumInit',
           blockType: 'command',
-          text: '初始化 四輪麥輪車 左前[FL]([FL_DIR]) 右前[FR]([FR_DIR]) 左後[RL]([RL_DIR]) 右後[RR]([RR_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
+          text: '初始化 四輪麥輪車 左前ID[FL]([FL_DIR]) 右前ID[FR]([FR_DIR]) 左後ID[RL]([RL_DIR]) 右後ID[RR]([RR_DIR]) 輪徑[WHEEL_CM]cm 輪距[AXLE_CM]cm 轉向係數[TURN_GAIN] 感應[COMP]',
           arguments: {
             FL: { type: 'string', menu: 'SB_EM_PORT', defaultValue: '1' },
             FL_DIR: { type: 'string', menu: 'DIR_SIGN', defaultValue: '-1' },
@@ -644,16 +663,7 @@ class FutureSugarBoxCarExtension {
         },
         SB_EM_PORT: {
           acceptReporters: true,
-          items: [
-            { text: 'ID 1', value: '1' },
-            { text: 'ID 2', value: '2' },
-            { text: 'ID 3', value: '3' },
-            { text: 'ID 4', value: '4' },
-            { text: 'ID 5', value: '5' },
-            { text: 'ID 6', value: '6' },
-            { text: 'ID 7', value: '7' },
-            { text: 'ID 8', value: '8' }
-          ]
+          items: ['1', '2', '3', '4', '5', '6', '7', '8']
         },
         SB_COMP_MODE: {
           acceptReporters: true,
