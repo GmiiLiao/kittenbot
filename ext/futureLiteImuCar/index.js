@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=27",
+  " _v=28",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -34,7 +34,7 @@ const MPY_METHODS = {
     "  import time",
     "  try:",
     "   for i,mid in enumerate(s.ids):",
-    "    pv=s.motor.get_position(mid);time.sleep_ms(6)",
+    "    pv=s.motor.get_position(mid);time.sleep_ms(4)",
     "    if pv is not None:",
     "     pv=float(pv)",
     "     if s.p[i] is None:s.p[i]=pv",
@@ -195,44 +195,27 @@ const MPY_METHODS = {
     "  finally:s.stop_car();s._upd()"
   ]},
   car_turn: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', '_set_wheels', '_w'], code: [
-    " def car_turn(s,mode='abs',deg=90,max_speed_dps=220,tol=0.35,timeout_ms=5000):",
+    " def car_turn(s,mode='abs',deg=90,max_speed_dps=220,tol=0.25,timeout_ms=6000):",
     "  import time;s._upd();m=str(mode);cur=s.get_yaw(False);d=float(deg)",
     "  if m=='abs':ty=cur+s._w(d-cur)",
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
     "  else:ty=cur+d",
-    "  s.ty=ty;ms=max(60.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms();signs=[1,-1,1,-1] if s.mec else [1,-1]",
-    "  def _pos_step(er_val,spd_cap,extra_ms):",
-    "   wdeg=int(round(abs(er_val)*(s.ax/s.wd)*s.tg))",
-    "   if wdeg<1:return",
-    "   sp=int(max(45.0,min(spd_cap,abs(er_val)*12.0+40.0)));sgn=1 if er_val>0 else -1",
-    "   for mid in s.ids:",
-    "    try:s.motor.set_mode(2,mid);time.sleep_ms(3)",
-    "    except Exception:s.motor.set_mode(2);time.sleep_ms(3)",
-    "   for i,mid in enumerate(s.ids):s.motor.set_position_speed(mid,wdeg*sgn*signs[i]*s.dirs[i],sp);time.sleep_ms(4)",
-    "   wt=int((wdeg/float(sp))*1000.0)+extra_ms;w0=time.ticks_ms();pc=s.get_yaw(False);st=0",
-    "   while time.ticks_diff(time.ticks_ms(),w0)<wt:",
-    "    s._upd();s.get_imu_yaw();c=s.get_yaw(False)",
-    "    if abs(ty-c)<=float(tol):break",
-    "    if time.ticks_diff(time.ticks_ms(),w0)>wt*0.45:",
-    "     if abs(c-pc)<0.06:st+=1",
-    "     else:st=0",
-    "     if st>=2:break",
-    "    pc=c;time.sleep_ms(8)",
+    "  s.ty=ty;ms=max(50.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms();t_fine=None;le=ty-cur",
     "  try:",
-    "   if s.motor is not None:",
-    "    er=ty-s.get_yaw(False)",
-    "    if abs(er)>float(tol):_pos_step(er,ms,50)",
-    "    s._upd();er=ty-s.get_yaw(False)",
-    "    if abs(er)>float(tol):_pos_step(er,min(ms,160.0),35)",
-    "   t_tr=time.ticks_ms();le=0.0",
-    "   while time.ticks_diff(time.ticks_ms(),t_tr)<160 and time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
-    "    s._upd();er=ty-s.get_yaw(False);dr=er-le;le=er",
-    "    if abs(er)<=float(tol):break",
-    "    sp=max(18.0,min(ms,abs(5.5*er+1.0*dr)));sgn=1.0 if er>0 else -1.0",
+    "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
+    "    s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);dr=er-le;le=er;ae=abs(er)",
+    "    if ae<=float(tol):break",
+    "    if ae<=3.0:",
+    "     if t_fine is None:t_fine=time.ticks_ms()",
+    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=200:break",
+    "     sp=max(14.0,min(65.0,abs(10.0*er+1.8*dr)))",
+    "    else:",
+    "     sp=max(32.0,min(ms,abs(7.5*er+1.2*dr)))",
+    "    sgn=1.0 if er>0 else -1.0",
     "    if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
     "    else:s._set_wheels([sp*sgn,-sp*sgn])",
-    "    time.sleep_ms(8)",
+    "    time.sleep_ms(4)",
     "  finally:s.stop_car();s._upd()"
   ]}
 };
@@ -508,7 +491,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==27)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==28)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
