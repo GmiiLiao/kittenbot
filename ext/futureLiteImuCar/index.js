@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=23",
+  " _v=24",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -169,16 +169,17 @@ const MPY_METHODS = {
     "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
     "  else:s._set_wheels([vy+c,vy-c])"
   ]},
-  car_move: { deps: ['car_reset', '_upd', '_dxy', 'car_step', 'stop_car'], code: [
-    " def car_move(s,target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
+  car_move: { deps: ['car_reset', '_upd', '_dxy', 'car_step', 'stop_car', 'get_yaw'], code: [
+    " def car_move(s,yaw_mode='abs',target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
     "  import math,time;v=float(val);sp=abs(float(speed_dps));dg=float(dir_deg);u=str(unit)",
     "  if v==0 or sp==0:return",
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.car_reset('encoders');s.iy=s.le=0.0",
+    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.get_yaw(False)+float(target_yaw)",
     "  try:",
     "   if u in ('sec','ms'):",
     "    ms=int(v*1000.0) if u=='sec' else int(v);t0=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(target_yaw,dg,sp);time.sleep_ms(12)",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(12)",
     "   else:",
     "    dist_cm=v/10.0 if u=='mm' else v",
     "    s._upd()",
@@ -187,10 +188,10 @@ const MPY_METHODS = {
     "      s._upd();dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
     "      rm=dist_cm-tr",
     "      if rm<=0.25:break",
-    "      s.car_step(target_yaw,dg,sp*min(1.0,max(0.35,rm/4.0)));time.sleep_ms(12)",
+    "      s.car_step(ty,dg,sp*min(1.0,max(0.35,rm/4.0)));time.sleep_ms(12)",
     "    else:",
     "     ms=int((dist_cm/((sp/360.0)*s.wc))*1000.0);t0=time.ticks_ms()",
-    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(target_yaw,dg,sp);time.sleep_ms(12)",
+    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(12)",
     "  finally:s.stop_car();s._upd()"
   ]},
   car_turn: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', '_set_wheels', '_w'], code: [
@@ -322,40 +323,75 @@ class FutureLiteImuCarExtension {
     return JSON.stringify(String(v === undefined || v === null ? '' : v));
   }
 
+  _readMenuVal(tb) {
+    if (!tb) return null;
+    try {
+      if (tb.inputList) {
+        for (const inp of tb.inputList) {
+          for (const f of (inp.fieldRow || [])) {
+            if (f && typeof f.getValue === 'function') {
+              const v = f.getValue();
+              if (v !== undefined && v !== null && String(v) !== 'undefined') return v;
+            }
+            if (f && f.value_ !== undefined && f.value_ !== null && String(f.value_) !== 'undefined') return f.value_;
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  _isInvalidCode(v) {
+    if (v === undefined || v === null) return true;
+    const s = String(v).trim();
+    return !s || s === 'undefined' || s === '(undefined)' || s === 'null' || s === '(null)' || s === 'NaN';
+  }
+
   _getNumArg(gen, block, name, defVal) {
-    if (block && block.getField && block.getField(name)) return String(block.getFieldValue(name));
+    if (block && block.getField && block.getField(name)) {
+      const fv = block.getFieldValue(name);
+      if (!this._isInvalidCode(fv)) return String(fv);
+    }
     if (block && block.getInputTargetBlock) {
       const tb = block.getInputTargetBlock(name);
-      if (tb && tb.type && tb.type.includes('_menu_')) {
-        try {
-          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
-          if (mv !== undefined && mv !== null) return String(mv);
-        } catch (e) {}
+      if (tb) {
+        if (tb.type && tb.type.includes('_menu_')) {
+          const mv = this._readMenuVal(tb);
+          if (!this._isInvalidCode(mv)) return String(mv);
+        }
+        if (tb.type === 'math_number' && typeof tb.getFieldValue === 'function') {
+          const nv = tb.getFieldValue('NUM');
+          if (!this._isInvalidCode(nv)) return String(nv);
+        }
       }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
-      if (v !== undefined && v !== null && v !== '') return v;
+      if (!this._isInvalidCode(v)) return v;
     }
     return String(defVal);
   }
 
   _getStrArg(gen, block, name, defVal) {
-    if (block && block.getField && block.getField(name)) return this._pyQuote(block.getFieldValue(name));
+    if (block && block.getField && block.getField(name)) {
+      const fv = block.getFieldValue(name);
+      if (!this._isInvalidCode(fv)) return this._pyQuote(fv);
+    }
     if (block && block.getInputTargetBlock) {
       const tb = block.getInputTargetBlock(name);
       if (!tb) return this._pyQuote(defVal);
-      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') return this._pyQuote(tb.getFieldValue('TEXT'));
+      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') {
+        const tv = tb.getFieldValue('TEXT');
+        return this._pyQuote(this._isInvalidCode(tv) ? defVal : tv);
+      }
       if (tb.type && tb.type.includes('_menu_')) {
-        try {
-          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
-          if (mv !== undefined && mv !== null) return this._pyQuote(mv);
-        } catch (e) {}
+        const mv = this._readMenuVal(tb);
+        if (!this._isInvalidCode(mv)) return this._pyQuote(mv);
       }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
-      if (v !== undefined && v !== null && v !== '') return v;
+      if (!this._isInvalidCode(v)) return v;
     }
     return this._pyQuote(defVal);
   }
@@ -377,10 +413,14 @@ class FutureLiteImuCarExtension {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'RESET_ACT', 'MOVE_DIR', 'MOVE_UNIT', 'TURN_MODE', 'METRIC'];
+    const menus = ['UART_PORT', 'MOTOR_ID', 'DIR_SIGN', 'YAW_SIGN_MENU', 'LITE_HEADING_MODE', 'RESET_ACT', 'YAW_MODE', 'MOVE_DIR', 'MOVE_UNIT', 'TURN_MODE', 'METRIC'];
     menus.forEach((m) => {
-      if (gen.registerBlock && gen.dropdownToCode) {
-        gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
+      if (gen.registerBlock) {
+        gen.registerBlock(`${EXT_ID}_menu_${m}`, (g, block) => {
+          const targetBlock = (block && block.type) ? block : g;
+          const mv = this._readMenuVal(targetBlock);
+          return [mv !== null ? String(mv) : '', gen.ORDER_ATOMIC || 0];
+        });
       }
     });
 
@@ -407,7 +447,7 @@ class FutureLiteImuCarExtension {
     regCmd('carReset', ['car_reset'], (g, b) => `_kb_lite_car.car_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
     regCmd('carSetPid', ['set_pid'], (g, b) => `_kb_lite_car.set_pid(${this._getNumArg(g, b, 'KP', 8.0)}, ${this._getNumArg(g, b, 'KI', 0.05)}, ${this._getNumArg(g, b, 'KD', 1.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
 
-    regCmd('carMove', ['car_move'], (g, b) => `_kb_lite_car.car_move(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'SPEED', 240)})`);
+    regCmd('carMove', ['car_move'], (g, b) => `_kb_lite_car.car_move(${this._getStrArg(g, b, 'YAW_MODE', 'abs')}, ${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'SPEED', 240)})`);
     regCmd('carStep', ['car_step'], (g, b) => `_kb_lite_car.car_step(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'SPEED', 240)})`);
     regCmd('carTurn', ['car_turn'], (g, b) => `_kb_lite_car.car_turn(${this._getStrArg(g, b, 'MODE', 'abs')}, ${this._getNumArg(g, b, 'DEG', 90)}, ${this._getNumArg(g, b, 'SPEED', 220)})`);
     regCmd('carStop', ['stop_car'], () => `_kb_lite_car.stop_car()`);
@@ -449,7 +489,7 @@ class FutureLiteImuCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==23)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_lite_car'), '_v', 0)==24)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -557,8 +597,9 @@ class FutureLiteImuCarExtension {
         {
           opcode: 'carMove',
           blockType: 'command',
-          text: '鎖定航向[YAW]° [DIR] [VAL][UNIT] 速度[SPEED]度/秒',
+          text: '鎖定[YAW_MODE][YAW]° [DIR] [VAL][UNIT] 速度[SPEED]度/秒',
           arguments: {
+            YAW_MODE: { type: 'string', menu: 'YAW_MODE', defaultValue: 'abs' },
             YAW: { type: 'number', defaultValue: 0 },
             DIR: { type: 'string', menu: 'MOVE_DIR', defaultValue: '0' },
             VAL: { type: 'number', defaultValue: 20 },
@@ -569,7 +610,7 @@ class FutureLiteImuCarExtension {
         {
           opcode: 'carStep',
           blockType: 'command',
-          text: '持續鎖定航向[YAW]° [DIR] (放入重複迴圈) 速度[SPEED]度/秒',
+          text: '持續鎖定絕對航向[YAW]° [DIR] (放入重複迴圈) 速度[SPEED]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
             DIR: { type: 'string', menu: 'MOVE_DIR', defaultValue: '0' },
@@ -654,6 +695,13 @@ class FutureLiteImuCarExtension {
             { text: '僅重置行駛距離為 0 cm', value: 'encoders' }
           ]
         },
+        YAW_MODE: {
+          acceptReporters: true,
+          items: [
+            { text: '絕對航向', value: 'abs' },
+            { text: '相對航向 (目前+)', value: 'rel' }
+          ]
+        },
         MOVE_DIR: {
           acceptReporters: true,
           items: [
@@ -679,9 +727,9 @@ class FutureLiteImuCarExtension {
         TURN_MODE: {
           acceptReporters: true,
           items: [
-            { text: '右轉 (順時針)', value: 'right' },
-            { text: '左轉 (逆時針)', value: 'left' },
-            { text: '至絕對航向角 (最短路徑)', value: 'abs' },
+            { text: '相對右轉 (順時針)', value: 'right' },
+            { text: '相對左轉 (逆時針)', value: 'left' },
+            { text: '絕對航向角 (最短路徑)', value: 'abs' },
             { text: '相對旋轉 (+右 / -左)', value: 'rel' }
           ]
         },
@@ -733,7 +781,7 @@ class FutureLiteImuCarExtension {
     else if (unit === 'ms') estMs = Math.ceil(Math.abs(val)) + 3000;
     else estMs = Math.ceil((Math.abs(unit === 'mm' ? val / 10 : val) / ((dps / 360) * 18.8)) * 1000) + 3500;
     return this._execRepl(
-      `_kb_lite_car.car_move(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
+      `_kb_lite_car.car_move(${this._pyQuote((args && args.YAW_MODE) || 'abs')}, ${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
       false, estMs
     );
   }

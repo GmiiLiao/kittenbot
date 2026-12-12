@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=24",
+  " _v=25",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -171,22 +171,23 @@ const MPY_METHODS = {
     "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
     "  else:s._set_wheels([vy+c,vy-c])"
   ]},
-  sb_move: { deps: ['sb_reset', '_dxy', 'sb_step', 'sb_stop', '_upd'], code: [
-    " def sb_move(s,target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
+  sb_move: { deps: ['sb_reset', '_dxy', 'sb_step', 'sb_stop', '_upd', 'sb_get_fused_yaw'], code: [
+    " def sb_move(s,yaw_mode='abs',target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
     "  import math,time;v=float(val);sp=abs(float(speed_dps));dg=float(dir_deg)",
     "  if v==0 or sp==0:return",
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.sb_reset('encoders');s.iy=s.le=0.0",
+    "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.sb_get_fused_yaw(False)+float(target_yaw)",
     "  try:",
     "   if str(unit)=='sec':",
     "    ms=int(v*1000.0);t0=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(target_yaw,dg,sp);time.sleep_ms(10)",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.sb_step(ty,dg,sp);time.sleep_ms(10)",
     "   else:",
     "    while True:",
     "     dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
     "     rm=v-tr",
     "     if rm<=0.25:break",
-    "     s.sb_step(target_yaw,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
+    "     s.sb_step(ty,dg,sp*min(1.0,max(0.32,rm/4.0)));time.sleep_ms(10)",
     "  finally:s.sb_stop();s._upd()"
   ]},
   sb_turn: { deps: ['_upd', 'sb_get_fused_yaw', 'sb_stop', '_set_wheels', '_w'], code: [
@@ -406,7 +407,7 @@ class FutureSugarBoxCarExtension {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
-    const menus = ['DIR_SIGN', 'SB_EM_PORT', 'SB_COMP_MODE', 'SB_RESET', 'SB_MOVE_DIR', 'SB_MOVE_UNIT', 'SB_TURN_MODE', 'SB_METRIC'];
+    const menus = ['DIR_SIGN', 'SB_EM_PORT', 'SB_COMP_MODE', 'SB_RESET', 'SB_YAW_MODE', 'SB_MOVE_DIR', 'SB_MOVE_UNIT', 'SB_TURN_MODE', 'SB_METRIC'];
     menus.forEach((m) => {
       if (gen.registerBlock) {
         gen.registerBlock(`${EXT_ID}_menu_${m}`, (g, block) => {
@@ -440,7 +441,7 @@ class FutureSugarBoxCarExtension {
     regCmd('sbCarReset', ['sb_reset'], (g, b) => `_kb_sb_car.sb_reset(${this._getStrArg(g, b, 'ACTION', 'both')})`);
     regCmd('sbCarSetPid', ['sb_set_pid'], (g, b) => `_kb_sb_car.sb_set_pid(${this._getNumArg(g, b, 'KP_YAW', 6.0)}, ${this._getNumArg(g, b, 'KI_YAW', 0.08)}, ${this._getNumArg(g, b, 'KD_YAW', 1.5)}, ${this._getNumArg(g, b, 'KP_ENC', 2.2)}, ${this._getNumArg(g, b, 'TURN_GAIN', 1.0)})`);
 
-    regCmd('sbCarMove', ['sb_move'], (g, b) => `_kb_sb_car.sb_move(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'RPM', 240)})`);
+    regCmd('sbCarMove', ['sb_move'], (g, b) => `_kb_sb_car.sb_move(${this._getStrArg(g, b, 'YAW_MODE', 'abs')}, ${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'VAL', 20)}, ${this._getStrArg(g, b, 'UNIT', 'cm')}, ${this._getNumArg(g, b, 'RPM', 240)})`);
     regCmd('sbCarStep', ['sb_step'], (g, b) => `_kb_sb_car.sb_step(${this._getNumArg(g, b, 'YAW', 0)}, ${this._getNumArg(g, b, 'DIR', 0)}, ${this._getNumArg(g, b, 'RPM', 240)})`);
     regCmd('sbCarTurn', ['sb_turn'], (g, b) => `_kb_sb_car.sb_turn(${this._getStrArg(g, b, 'MODE', 'abs')}, ${this._getNumArg(g, b, 'DEG', 90)}, ${this._getNumArg(g, b, 'RPM', 200)})`);
     regCmd('sbCarStop', ['sb_stop'], () => `_kb_sb_car.sb_stop()`);
@@ -482,7 +483,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==24)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==25)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
@@ -587,8 +588,9 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbCarMove',
           blockType: 'command',
-          text: '鎖定航向[YAW]° [DIR] [VAL][UNIT] 速度[RPM]度/秒',
+          text: '鎖定[YAW_MODE][YAW]° [DIR] [VAL][UNIT] 速度[RPM]度/秒',
           arguments: {
+            YAW_MODE: { type: 'string', menu: 'SB_YAW_MODE', defaultValue: 'abs' },
             YAW: { type: 'number', defaultValue: 0 },
             DIR: { type: 'string', menu: 'SB_MOVE_DIR', defaultValue: '0' },
             VAL: { type: 'number', defaultValue: 20 },
@@ -599,7 +601,7 @@ class FutureSugarBoxCarExtension {
         {
           opcode: 'sbCarStep',
           blockType: 'command',
-          text: '持續鎖定航向[YAW]° [DIR] (放入重複迴圈) 速度[RPM]度/秒',
+          text: '持續鎖定絕對航向[YAW]° [DIR] (放入重複迴圈) 速度[RPM]度/秒',
           arguments: {
             YAW: { type: 'number', defaultValue: 0 },
             DIR: { type: 'string', menu: 'SB_MOVE_DIR', defaultValue: '0' },
@@ -668,6 +670,13 @@ class FutureSugarBoxCarExtension {
             { text: '僅重置行駛距離為 0 cm', value: 'encoders' }
           ]
         },
+        SB_YAW_MODE: {
+          acceptReporters: true,
+          items: [
+            { text: '絕對航向', value: 'abs' },
+            { text: '相對航向 (目前+)', value: 'rel' }
+          ]
+        },
         SB_MOVE_DIR: {
           acceptReporters: true,
           items: [
@@ -691,9 +700,9 @@ class FutureSugarBoxCarExtension {
         SB_TURN_MODE: {
           acceptReporters: true,
           items: [
-            { text: '右轉 (順時針)', value: 'right' },
-            { text: '左轉 (逆時針)', value: 'left' },
-            { text: '至絕對航向角 (最短路徑)', value: 'abs' },
+            { text: '相對右轉 (順時針)', value: 'right' },
+            { text: '相對左轉 (逆時針)', value: 'left' },
+            { text: '絕對航向角 (最短路徑)', value: 'abs' },
             { text: '相對旋轉 (+右 / -左)', value: 'rel' }
           ]
         },
@@ -739,7 +748,7 @@ class FutureSugarBoxCarExtension {
       ? Math.ceil(Math.abs(val) * 1000) + 3000
       : Math.ceil((Math.abs(val) / ((dps / 360) * 18.8)) * 1000) + 3500;
     return this._execRepl(
-      `_kb_sb_car.sb_move(${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
+      `_kb_sb_car.sb_move(${this._pyQuote((args && args.YAW_MODE) || 'abs')}, ${Number((args && args.YAW) || 0)}, ${Number((args && args.DIR) || 0)}, ${val}, ${this._pyQuote(unit)}, ${dps})`,
       false, estMs
     );
   }
