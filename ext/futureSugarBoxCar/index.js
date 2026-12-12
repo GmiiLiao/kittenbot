@@ -11,7 +11,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBSugarBoxHeadingCar:",
-  " _v=23",
+  " _v=24",
   " def __init__(s):",
   "  s.em=s.ml=s.mr=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.uc=6.6,20.7345,14.2,1.0,False",
@@ -316,42 +316,75 @@ class FutureSugarBoxCarExtension {
     return JSON.stringify(String(v === undefined || v === null ? '' : v));
   }
 
+  _readMenuVal(tb) {
+    if (!tb) return null;
+    try {
+      if (tb.inputList) {
+        for (const inp of tb.inputList) {
+          for (const f of (inp.fieldRow || [])) {
+            if (f && typeof f.getValue === 'function') {
+              const v = f.getValue();
+              if (v !== undefined && v !== null && String(v) !== 'undefined') return v;
+            }
+            if (f && f.value_ !== undefined && f.value_ !== null && String(f.value_) !== 'undefined') return f.value_;
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  _isInvalidCode(v) {
+    if (v === undefined || v === null) return true;
+    const s = String(v).trim();
+    return !s || s === 'undefined' || s === '(undefined)' || s === 'null' || s === '(null)' || s === 'NaN';
+  }
+
   _getNumArg(gen, block, name, defVal) {
     if (block && block.getField && block.getField(name)) {
-      return String(block.getFieldValue(name));
+      const fv = block.getFieldValue(name);
+      if (!this._isInvalidCode(fv)) return String(fv);
     }
     if (block && block.getInputTargetBlock) {
       const tb = block.getInputTargetBlock(name);
-      if (tb && tb.type && tb.type.includes('_menu_')) {
-        try {
-          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
-          if (mv !== undefined && mv !== null) return String(mv);
-        } catch (e) {}
+      if (tb) {
+        if (tb.type && tb.type.includes('_menu_')) {
+          const mv = this._readMenuVal(tb);
+          if (!this._isInvalidCode(mv)) return String(mv);
+        }
+        if (tb.type === 'math_number' && typeof tb.getFieldValue === 'function') {
+          const nv = tb.getFieldValue('NUM');
+          if (!this._isInvalidCode(nv)) return String(nv);
+        }
       }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
-      if (v !== undefined && v !== null && v !== '') return v;
+      if (!this._isInvalidCode(v)) return v;
     }
     return String(defVal);
   }
 
   _getStrArg(gen, block, name, defVal) {
-    if (block && block.getField && block.getField(name)) return this._pyQuote(block.getFieldValue(name));
+    if (block && block.getField && block.getField(name)) {
+      const fv = block.getFieldValue(name);
+      if (!this._isInvalidCode(fv)) return this._pyQuote(fv);
+    }
     if (block && block.getInputTargetBlock) {
       const tb = block.getInputTargetBlock(name);
       if (!tb) return this._pyQuote(defVal);
-      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') return this._pyQuote(tb.getFieldValue('TEXT'));
+      if (tb.type === 'text' && typeof tb.getFieldValue === 'function') {
+        const tv = tb.getFieldValue('TEXT');
+        return this._pyQuote(this._isInvalidCode(tv) ? defVal : tv);
+      }
       if (tb.type && tb.type.includes('_menu_')) {
-        try {
-          const mv = tb.inputList && tb.inputList[0] && tb.inputList[0].fieldRow && tb.inputList[0].fieldRow[0] && tb.inputList[0].fieldRow[0].value_;
-          if (mv !== undefined && mv !== null) return this._pyQuote(mv);
-        } catch (e) {}
+        const mv = this._readMenuVal(tb);
+        if (!this._isInvalidCode(mv)) return this._pyQuote(mv);
       }
     }
     if (gen && gen.valueToCode && block) {
       const v = gen.valueToCode(block, name, gen.ORDER_NONE || 99);
-      if (v !== undefined && v !== null && v !== '') return v;
+      if (!this._isInvalidCode(v)) return v;
     }
     return this._pyQuote(defVal);
   }
@@ -375,8 +408,12 @@ class FutureSugarBoxCarExtension {
 
     const menus = ['DIR_SIGN', 'SB_EM_PORT', 'SB_COMP_MODE', 'SB_RESET', 'SB_MOVE_DIR', 'SB_MOVE_UNIT', 'SB_TURN_MODE', 'SB_METRIC'];
     menus.forEach((m) => {
-      if (gen.registerBlock && gen.dropdownToCode) {
-        gen.registerBlock(`${EXT_ID}_menu_${m}`, gen.dropdownToCode.bind(gen));
+      if (gen.registerBlock) {
+        gen.registerBlock(`${EXT_ID}_menu_${m}`, (g, block) => {
+          const targetBlock = (block && block.type) ? block : g;
+          const mv = this._readMenuVal(targetBlock);
+          return [mv !== null ? String(mv) : '', gen.ORDER_ATOMIC || 0];
+        });
       }
     });
 
@@ -445,7 +482,7 @@ class FutureSugarBoxCarExtension {
     if (!board) return isReporter ? 0 : undefined;
     try {
       if (board.repl) {
-        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==23)\r\n", 2000);
+        const check = await board.repl.execLine("print('$tmp=', getattr(globals().get('_kb_sb_car'), '_v', 0)==24)\r\n", 2000);
         if (!check || !String(check).includes('True')) {
           if (board.repl.exec_raw) {
             await board.repl.exec_raw(MPY_HELPER_DEF + '\r\n');
