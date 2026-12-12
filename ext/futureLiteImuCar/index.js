@@ -1,9 +1,9 @@
-/* 未來板 Lite AI (futureboard-lite-mpy, ESP32-S3) 板載 6軸IMU (SC7I22) + 雙輪差速 / 四輪麥輪全向車 + PCA9685 擴展插件 v2.0.0
+/* 未來板 Lite AI (futureboard-lite-mpy, ESP32-S3) 板載 6軸IMU (SC7I22) + 雙輪差速 / 四輪麥輪全向車 擴展插件 v2.3.0
  * 比對方糖盒方案全面升級：
  *   1. 支援雙輪差速車 (2WD) 與 四輪麥克納姆輪全向車 (4WD Mecanum，前進/後退/左右平移/斜移/任意角度＋航向鎖定)
  *   2. 編碼馬達 ID 擴充為 1~8 號
- *   3. 絕對航向角採最短路徑 [-180°, +180°)，新增明確「左轉 (逆時針) / 右轉 (順時針)」模式，修正 -90° 繞遠路 270° 問題
- *   4. 原本 20 顆積木精簡整合為 10 顆下拉式積木，支援線上即時互動 (REPL) 與離線 MicroPython 按需精簡轉碼
+ *   3. 絕對航向角採最短路徑 [-180°, +180°)，新增明確「左轉 (逆時針) / 右轉 (順時針)」模式
+ *   4. 輪直徑與慣性前饋煞車補償 + 馬達同步跟隨修正，高速 (420~650 度/秒) 到位即轉即走不衝過頭
  */
 const EXT_ID = 'futureLiteImuCar';
 
@@ -12,7 +12,7 @@ const menuIconURI = 'data:image/svg+xml;utf8,' + encodeURIComponent(iconSvg);
 
 const MPY_HEADER = [
   "class _KBLiteImuCarHelper:",
-  " _v=29",
+  " _v=30",
   " def __init__(s):",
   "  s.imu=s.motor=None;s.mec=False;s.ids=[1,2];s.dirs=[-1,1];s.p=[None,None];s.a=[0.0,0.0];s.a0=[0.0,0.0]",
   "  s.wd,s.wc,s.ax,s.tg,s.ys,s.md=6.6,20.7345,14.2,1.0,1.0,0",
@@ -34,7 +34,7 @@ const MPY_METHODS = {
     "  import time",
     "  try:",
     "   for i,mid in enumerate(s.ids):",
-    "    pv=s.motor.get_position(mid);time.sleep_ms(4)",
+    "    pv=s.motor.get_position(mid);time.sleep_ms(2)",
     "    if pv is not None:",
     "     pv=float(pv)",
     "     if s.p[i] is None:s.p[i]=pv",
@@ -147,10 +147,10 @@ const MPY_METHODS = {
     "  if s.motor is None:return",
     "  import time",
     "  mx=max([abs(float(v)) for v in spds]+[1.0])",
-    "  sc=480.0/mx if mx>480.0 else 1.0",
+    "  sc=650.0/mx if mx>650.0 else 1.0",
     "  for i,mid in enumerate(s.ids):",
     "   v=int(float(spds[i])*sc*s.dirs[i])",
-    "   s.motor.set_speed(mid,v,0);time.sleep_ms(5)"
+    "   s.motor.set_speed(mid,v,0);time.sleep_ms(2)"
   ]},
   stop_car: { deps: [], code: [
     " def stop_car(s):",
@@ -159,15 +159,23 @@ const MPY_METHODS = {
     "  for mid in s.ids:s.motor.set_speed(mid,0,0);time.sleep_ms(2)"
   ]},
   car_step: { deps: ['_upd', 'get_yaw', '_set_wheels', 'stop_car', '_w'], code: [
-    " def car_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240):",
+    " def car_step(s,target_yaw=0.0,dir_deg=0.0,speed_dps=240,sync=False):",
     "  import math",
-    "  if float(speed_dps)==0:s.stop_car();return",
-    "  if s.md!=0:s._upd()",
+    "  sp=float(speed_dps)",
+    "  if sp==0:s.stop_car();return",
+    "  if s.md!=0 or sync:s._upd()",
     "  er=s._w(float(target_yaw)-s.get_yaw(False));s.iy=max(-150.0,min(150.0,s.iy+er));dr=er-s.le;s.le=er",
-    "  c=s.kp*er+s.ki*s.iy+s.kd*dr;mc=max(60.0,abs(float(speed_dps))*0.65);c=max(-mc,min(mc,c))",
-    "  r=math.radians(float(dir_deg));vy=float(speed_dps)*math.cos(r);vx=float(speed_dps)*math.sin(r)",
-    "  if s.mec:s._set_wheels([vy+vx+c,vy-vx-c,vy-vx+c,vy+vx-c])",
-    "  else:s._set_wheels([vy+c,vy-c])"
+    "  c=s.kp*er+s.ki*s.iy+s.kd*dr;mc=max(60.0,abs(sp)*0.65);c=max(-mc,min(mc,c))",
+    "  r=math.radians(float(dir_deg));vy=sp*math.cos(r);vx=sp*math.sin(r)",
+    "  base=[vy+vx,vy-vx,vy-vx,vy+vx] if s.mec else [vy,vy]",
+    "  cw=[c,-c,c,-c] if s.mec else [c,-c]",
+    "  if sync and s.p[0] is not None:",
+    "   mb=max([abs(x) for x in base]+[1.0]);rt=[x/mb for x in base];ds=[s.a[i]-s.a0[i] for i in range(len(base))]",
+    "   dn=sum([x*x for x in rt])",
+    "   if dn>1e-3:",
+    "    pv=sum([ds[i]*rt[i] for i in range(len(base))])/dn;sm=min(55.0,abs(sp)*0.25)",
+    "    for i in range(len(base)):cw[i]+=max(-sm,min(sm,1.8*(pv*rt[i]-ds[i])))",
+    "  s._set_wheels([base[i]+cw[i] for i in range(len(base))])"
   ]},
   car_move: { deps: ['car_reset', '_upd', '_dxy', 'car_step', 'stop_car', 'get_yaw'], code: [
     " def car_move(s,yaw_mode='abs',target_yaw=0.0,dir_deg=0.0,val=20,unit='cm',speed_dps=240):",
@@ -176,24 +184,29 @@ const MPY_METHODS = {
     "  if v<0:dg=(dg+180.0)%360.0;v=abs(v)",
     "  s.car_reset('encoders');s.iy=s.le=0.0",
     "  ty=float(target_yaw) if str(yaw_mode)=='abs' else s.get_yaw(False)+float(target_yaw)",
-    "  bz=max(2.5,sp*0.014);ms_min=max(45.0,sp*0.26)",
+    "  wd_r=s.wd/6.6;v_cm=(sp/360.0)*s.wc;t_lag=(0.125 if s.mec else 0.085)*(0.65+0.35*wd_r)",
+    "  bz=max(2.5,v_cm*t_lag*2.2+(v_cm*v_cm)/(2.0*max(75.0,125.0/(wd_r*wd_r))))",
+    "  ms_min=max(38.0,min(90.0,sp*0.22))",
     "  try:",
     "   if u in ('sec','ms'):",
     "    ms=int(v*1000.0) if u=='sec' else int(v);t0=time.ticks_ms()",
-    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(2)",
+    "    while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp,True);time.sleep_ms(2)",
     "   else:",
     "    dist_cm=v/10.0 if u=='mm' else v",
     "    s._upd()",
     "    if s.p[0] is not None:",
+    "     ltr=0.0;lt=time.ticks_ms();vm=0.0",
     "     while True:",
-    "      s._upd();dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
-    "      rm=dist_cm-tr",
-    "      if rm<=0.18:break",
-    "      cur_sp=sp if rm>=bz else max(ms_min,sp*math.sqrt(rm/bz))",
-    "      s.car_step(ty,dg,cur_sp);time.sleep_ms(2)",
+    "      now=time.ticks_ms();dt=max(0.01,time.ticks_diff(now,lt)/1000.0);lt=now",
+    "      dx,dy=s._dxy(False);tr=math.hypot(dx,dy) if s.mec else abs(dy)",
+    "      vm=0.6*((tr-ltr)/dt)+0.4*vm;ltr=tr",
+    "      rm=dist_cm-tr;rm_p=rm-max(0.0,vm)*t_lag",
+    "      if rm<=0.18 or (rm_p<=0.0 and rm<=max(1.2,vm*t_lag*1.3)):break",
+    "      cur_sp=sp if rm_p>=bz else max(ms_min,sp*math.sqrt(max(0.0,rm_p)/bz))",
+    "      s.car_step(ty,dg,cur_sp,True);time.sleep_ms(2)",
     "    else:",
     "     ms=int((dist_cm/((sp/360.0)*s.wc))*1000.0);t0=time.ticks_ms()",
-    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp);time.sleep_ms(2)",
+    "     while time.ticks_diff(time.ticks_ms(),t0)<ms:s.car_step(ty,dg,sp,False);time.sleep_ms(2)",
     "  finally:s.stop_car();s._upd()"
   ]},
   car_turn: { deps: ['_upd', 'get_yaw', 'get_imu_yaw', 'stop_car', '_set_wheels', '_w'], code: [
@@ -203,27 +216,36 @@ const MPY_METHODS = {
     "  elif m=='right':ty=cur+abs(d)",
     "  elif m=='left':ty=cur-abs(d)",
     "  else:ty=cur+d",
-    "  s.ty=ty;ms=max(50.0,min(480.0,abs(float(max_speed_dps))));t0=time.ticks_ms();t_fine=None;le=ty-cur",
+    "  s.ty=ty;ms=max(50.0,min(650.0,abs(float(max_speed_dps))))",
+    "  k_geo=s.wd/max(1.0,s.ax*s.tg);wd_r=s.wd/6.6",
+    "  t_lag=(0.135 if s.mec else 0.095)*(0.65+0.35*wd_r)",
+    "  alpha_r=220.0/max(0.6,wd_r**1.6)",
+    "  pol=[1.0,-1.0,1.0,-1.0] if s.mec else [1.0,-1.0];n=len(pol);a0=[s.a[i] for i in range(n)]",
+    "  t0=lt=time.ticks_ms();t_fine=None;ly=cur;le=ty-cur;om=0.0",
     "  try:",
     "   while time.ticks_diff(time.ticks_ms(),t0)<int(timeout_ms):",
-    "    s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);ae=abs(er)",
-    "    if ae<=float(tol):",
-    "     s.stop_car();break",
-    "    if (er*le<0) and ae<=1.5:",
-    "     s.stop_car();time.sleep_ms(12);s._upd();s.get_imu_yaw();er=ty-s.get_yaw(False);ae=abs(er)",
+    "    s._upd();s.get_imu_yaw();now=time.ticks_ms();dt=max(0.01,time.ticks_diff(now,lt)/1000.0);lt=now",
+    "    cy=s.get_yaw(False);om=0.6*((cy-ly)/dt)+0.4*om;ly=cy",
+    "    er=ty-cy;ae=abs(er);er_p=er-om*t_lag",
+    "    if ae<=float(tol) and abs(om)<=18.0:s.stop_car();break",
+    "    if ((er*le<0) and ae<=2.2) or ((er*om>0) and (er*er_p<=0) and ae<=max(4.5,abs(om)*t_lag*1.4)):",
+    "     s.stop_car();time.sleep_ms(28);s._upd();s.get_imu_yaw();cy=s.get_yaw(False);ly=cy;om=0.0;er=ty-cy;ae=abs(er)",
     "     if ae<=0.5:break",
     "     if t_fine is None:t_fine=time.ticks_ms()",
     "    le=er",
     "    if ae<=3.0:",
     "     if t_fine is None:t_fine=time.ticks_ms()",
-    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=120:break",
-    "     sp=max(20.0,min(110.0,32.0*ae))",
+    "     elif time.ticks_diff(time.ticks_ms(),t_fine)>=140:break",
+    "     sp=max(18.0,min(85.0,(12.0*ae)/max(0.15,k_geo)))",
     "    else:",
-    "     sp=max(55.0,min(ms,52.0*math.sqrt(ae)))",
+    "     w_lim=math.sqrt(2.0*alpha_r*max(0.0,abs(er_p) if er*er_p>0 else 0.0))",
+    "     sp=max(28.0,min(ms,w_lim/max(0.15,k_geo)))",
     "    sgn=1.0 if er>0 else -1.0",
-    "    if s.mec:s._set_wheels([sp*sgn,-sp*sgn,sp*sgn,-sp*sgn])",
-    "    else:s._set_wheels([sp*sgn,-sp*sgn])",
-    "    time.sleep_ms(2)",
+    "    if s.p[0] is not None:",
+    "     prog=[(s.a[i]-a0[i])*pol[i] for i in range(n)];pa=sum(prog)/n;sm=min(85.0,sp*0.45)",
+    "     spds=[(sp*sgn+max(-sm,min(sm,3.5*(pa-prog[i]))))*pol[i] for i in range(n)]",
+    "    else:spds=[sp*sgn*pol[i] for i in range(n)]",
+    "    s._set_wheels(spds);time.sleep_ms(2)",
     "  finally:s.stop_car();s._upd()"
   ]}
 };
