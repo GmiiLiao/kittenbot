@@ -1,6 +1,6 @@
-/* Nanobit ESP8266 IoT (WifiBrick) Extension v1.2.0 (Default Pins: TX=P15, RX=P16) */
+/* Nanobit ESP8266 IoT (WifiBrick) Extension v1.3.0 (Default Pins: TX=P15, RX=P16) */
 const EXT_ID = 'nanobitEsp8266Iot';
-const MPY_VER = 3;
+const MPY_VER = 4;
 
 const menuIconURI =
   'data:image/svg+xml;utf8,' +
@@ -51,7 +51,10 @@ const MPY_METHODS = {
       " global _lm",
       " for t,f in _cb.items():",
       "  v=_wc('WF 17 1 17 %s\\n'%t,2,17,40)",
-      "  if v and v!='None':_lm=v;f()"
+      "  if v and v!='None':",
+      "   try:_lm=int(v)",
+      "   except:_lm=v",
+      "   f()"
     ]
   },
   ntp: {
@@ -87,6 +90,7 @@ class NanobitEsp8266IotExtension {
     this.runtime = runtime;
     this.EXTENSION_ID = EXT_ID;
     this._hookedGens = new WeakSet();
+    this._wrappedFinish = new WeakSet();
     this._usedByDefs = new WeakMap();
     this._replReady = false;
     this._setupGeneratorHooks();
@@ -253,6 +257,23 @@ class NanobitEsp8266IotExtension {
     if (!gen || this._hookedGens.has(gen)) return;
     this._hookedGens.add(gen);
 
+    if (typeof gen.finish === 'function' && !this._wrappedFinish.has(gen)) {
+      this._wrappedFinish.add(gen);
+      const origFinish = gen.finish.bind(gen);
+      gen.finish = (code) => {
+        const hasTopicHat = !!(gen.definitions_ && Object.keys(gen.definitions_).some((k) => k.startsWith('kb_nb_iot_cb_')));
+        let out = origFinish(code);
+        if (hasTopicHat && typeof out === 'string' && !out.includes('_wp()')) {
+          if (/^[ \t]*while\s+True\s*:/m.test(out)) {
+            out = out.replace(/(^[ \t]*)while\s+True\s*:[ \t]*\n/m, (m, ind) => `${m}${ind}  _wp()\n`);
+          } else {
+            out = out.replace(/\s*$/, '\nwhile True:\n  _wp()\n');
+          }
+        }
+        return out;
+      };
+    }
+
     const menus = ['PIN_LIST', 'REST_HEADER_LIST', 'REST_METHOD_LIST', 'NTP_LIST'];
     menus.forEach((m) => {
       if (gen.registerBlock) {
@@ -343,8 +364,6 @@ class NanobitEsp8266IotExtension {
       targetGen.definitions_[`kb_nb_iot_cb_${idx}`] = `def ${fnName}():\n${indented.replace(/\n$/, '')}\n_cb[${topic}]=${fnName}`;
       return null;
     });
-
-    regCmd('iotPollEvents', ['evt'], () => `_wp()`);
 
     regRep('iotEventMsg', ['evt'], () => `_lm`);
 
@@ -522,11 +541,6 @@ class NanobitEsp8266IotExtension {
           }
         },
         {
-          opcode: 'iotPollEvents',
-          blockType: 'command',
-          text: 'ESP8266 檢查並觸發 MQTT 主題事件 (放入重複迴圈)'
-        },
-        {
           opcode: 'iotEventMsg',
           blockType: 'reporter',
           text: 'ESP8266 事件收到的 MQTT 訊息'
@@ -650,9 +664,6 @@ class NanobitEsp8266IotExtension {
   }
   iotOnTopic() {
     return true;
-  }
-  iotPollEvents() {
-    return this._execRepl(`_wp()`, false, 4000);
   }
   iotEventMsg() {
     return this._execRepl(`_lm`, true, 2500);
