@@ -1,6 +1,6 @@
-/* Nanobit ESP8266 IoT (WifiBrick) Extension v1.1.0 (Default Pins: TX=P15, RX=P16) */
+/* Nanobit ESP8266 IoT (WifiBrick) Extension v1.2.0 (Default Pins: TX=P15, RX=P16) */
 const EXT_ID = 'nanobitEsp8266Iot';
-const MPY_VER = 2;
+const MPY_VER = 3;
 
 const menuIconURI =
   'data:image/svg+xml;utf8,' +
@@ -46,12 +46,12 @@ const MPY_METHODS = {
   evt: {
     deps: ['core'],
     code: [
-      "_lm=''",
-      "def _we(t):",
+      "_lm='';_cb={}",
+      "def _wp():",
       " global _lm",
-      " v=_wc('WF 17 1 17 %s\\n'%t,2,17,40)",
-      " if v and v!='None':_lm=v;return True",
-      " return False"
+      " for t,f in _cb.items():",
+      "  v=_wc('WF 17 1 17 %s\\n'%t,2,17,40)",
+      "  if v and v!='None':_lm=v;f()"
     ]
   },
   ntp: {
@@ -321,21 +321,30 @@ class NanobitEsp8266IotExtension {
       return `_wc('WF 17 1 17 %s\\n'%(${topic}),2,17)`;
     });
 
-    regCmd('iotOnTopic', ['evt'], (g, b) => {
-      const topic = this._getStrArg(g, b, 'TOPIC', '/topic');
-      const indent = (g && g.INDENT) || '  ';
-      let branch = '';
-      if (g && typeof g.statementToCode === 'function' && b) {
-        branch = g.statementToCode(b, 'SUBSTACK') || '';
-      }
-      if (!branch) branch = indent + 'pass\n';
-      return `if _we(${topic}):\n${branch.replace(/\n$/, '')}`;
+    gen.registerBlock(`${EXT_ID}_iotOnTopic`, (g, block) => {
+      const targetGen = (g && g.definitions_) ? g : gen;
+      const targetBlock = (block && block.type) ? block : g;
+      this._ensureGenDefs(targetGen, ['evt']);
+      const topic = this._getStrArg(targetGen, targetBlock, 'TOPIC', '/topic');
+      const indent = targetGen.INDENT || '  ';
+      const nextBlock = targetBlock && targetBlock.nextConnection && targetBlock.nextConnection.targetBlock();
+      let body = (nextBlock && typeof targetGen.blockToCode === 'function')
+        ? targetGen.blockToCode(nextBlock)
+        : '';
+      if (!body || !String(body).trim()) body = 'pass\n';
+      const globalsLine = (typeof targetGen.getVarGlobals === 'function') ? String(targetGen.getVarGlobals() || '').trim() : '';
+      if (globalsLine) body = globalsLine + '\n' + body;
+      const indented = (typeof targetGen.prefixLines === 'function')
+        ? targetGen.prefixLines(body, indent)
+        : body.split('\n').map((l) => (l ? indent + l : '')).join('\n');
+      let idx = 1;
+      while (targetGen.definitions_[`kb_nb_iot_cb_${idx}`]) idx++;
+      const fnName = `_iot_cb_${idx}`;
+      targetGen.definitions_[`kb_nb_iot_cb_${idx}`] = `def ${fnName}():\n${indented.replace(/\n$/, '')}\n_cb[${topic}]=${fnName}`;
+      return null;
     });
 
-    regRep('iotHasTopicMsg', ['evt'], (g, b) => {
-      const topic = this._getStrArg(g, b, 'TOPIC', '/topic');
-      return `_we(${topic})`;
-    });
+    regCmd('iotPollEvents', ['evt'], () => `_wp()`);
 
     regRep('iotEventMsg', ['evt'], () => `_lm`);
 
@@ -505,20 +514,17 @@ class NanobitEsp8266IotExtension {
         },
         {
           opcode: 'iotOnTopic',
-          blockType: 'conditional',
-          branchCount: 1,
-          text: '當 ESP8266 收到 MQTT 主題[TOPIC] 訊息時',
+          blockType: 'hat',
+          isEdgeActivated: false,
+          text: 'ESP8266 MQTT 收到主題[TOPIC]',
           arguments: {
             TOPIC: { type: 'string', defaultValue: '/topic' }
           }
         },
         {
-          opcode: 'iotHasTopicMsg',
-          blockType: 'boolean',
-          text: 'ESP8266 收到 MQTT 主題[TOPIC] 新訊息?',
-          arguments: {
-            TOPIC: { type: 'string', defaultValue: '/topic' }
-          }
+          opcode: 'iotPollEvents',
+          blockType: 'command',
+          text: 'ESP8266 檢查並觸發 MQTT 主題事件 (放入重複迴圈)'
         },
         {
           opcode: 'iotEventMsg',
@@ -642,15 +648,11 @@ class NanobitEsp8266IotExtension {
     const topic = this._pyQuote((args && args.TOPIC) || '/topic');
     return this._execRepl(`_wc('WF 17 1 17 %s\\n'%(${topic}),2,17)`, true, 6500);
   }
-  async iotOnTopic(args) {
-    const topic = this._pyQuote((args && args.TOPIC) || '/topic');
-    const res = await this._execRepl(`_we(${topic})`, true, 3000);
-    return String(res).trim() === 'True';
+  iotOnTopic() {
+    return true;
   }
-  async iotHasTopicMsg(args) {
-    const topic = this._pyQuote((args && args.TOPIC) || '/topic');
-    const res = await this._execRepl(`_we(${topic})`, true, 3000);
-    return String(res).trim() === 'True';
+  iotPollEvents() {
+    return this._execRepl(`_wp()`, false, 4000);
   }
   iotEventMsg() {
     return this._execRepl(`_lm`, true, 2500);
