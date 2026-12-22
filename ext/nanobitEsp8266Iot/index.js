@@ -263,7 +263,7 @@ class NanobitEsp8266IotExtension {
       gen.finish = (code) => {
         const hasTopicHat = !!(gen.definitions_ && Object.keys(gen.definitions_).some((k) => k.startsWith('kb_nb_iot_cb_')));
         let out = origFinish(code);
-        if (hasTopicHat && typeof out === 'string' && !out.includes('_wp()')) {
+        if (hasTopicHat && typeof out === 'string' && !/^[ \t]*_wp\(\)/m.test(out)) {
           if (/^[ \t]*while\s+True\s*:/m.test(out)) {
             out = out.replace(/(^[ \t]*)while\s+True\s*:[ \t]*\n/m, (m, ind) => `${m}${ind}  _wp()\n`);
           } else {
