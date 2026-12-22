@@ -43,13 +43,17 @@ const EXT_ID = 'TelegramBot';
 const MPY_TG_HEADER = [
     "class _KBTelegramBot:",
     " def __init__(s):",
-    "  s.tk='';s.nm='';s.un='';s.off=0;s.pol=False;s.msg={};s.lst={};s.cmds=None;s.cbs=[]"
+    "  s.tk='';s.nm='';s.un='';s.off=0;s.pol=False;s.msg={};s.lst={};s.cmds=None;s.cbs=[];s.ccbs=[]"
 ];
 const MPY_TG_FOOTER = ["_kb_tg=_KBTelegramBot()"];
 const MPY_TG_METHODS = {
     on_msg: { deps: [], code: [
         " def on_msg(s,fn):",
         "  if fn not in s.cbs:s.cbs.append(fn)"
+    ]},
+    on_cmd: { deps: [], code: [
+        " def on_cmd(s,cmd,fn):",
+        "  s.ccbs.append((str(cmd).strip(),fn))"
     ]},
     _req: { deps: [], code: [
         " def _req(s,m,p=None,to=10):",
@@ -112,6 +116,11 @@ const MPY_TG_METHODS = {
         "    for cb in s.cbs:",
         "     try:cb()",
         "     except Exception as e:print('[TG cb]',e)",
+        "    txt=str(s.msg.get('text','')).strip()",
+        "    for k,fn in s.ccbs:",
+        "     if txt==k:",
+        "      try:fn()",
+        "      except Exception as e:print('[TG cmd]',e)",
         "  return got"
     ]},
     set_polling: { deps: ['poll_once'], code: [
@@ -191,6 +200,11 @@ const MPY_TG_METHODS = {
         "  if int(mid)>0:p['reply_to_message_id']=int(mid)",
         "  r=s._req('sendMessage',p)",
         "  if r:s.lst['text']=r"
+    ]},
+    reply_cur: { deps: ['send_msg', 'msg_prop'], code: [
+        " def reply_cur(s,txt):",
+        "  cid=s.msg_prop('chat id')",
+        "  if cid:s.send_msg(cid,txt)"
     ]},
     send_media: { deps: ['_req'], code: [
         " def send_media(s,mt,mk,val,cid,cap='',pm='none',nf='on',mid=0,sk=''):",
@@ -346,7 +360,9 @@ class TelegramBotExtension {
         this._pollingActive = false;
         this._pollOffset = 0;
         this._messageFlag = false;   // edge-activated hat flag
+        this._cmdFlag = null;        // matched command text for block_whencommand
         this._hookedGens = new WeakSet();
+        this._wrappedFinish = new WeakSet();
         this._usedByDefs = new WeakMap();
         this._cbCounter = 0;
         this._fileCache = {};
@@ -503,6 +519,28 @@ class TelegramBotExtension {
         if (!gen || this._hookedGens.has(gen)) return;
         this._hookedGens.add(gen);
 
+        if (typeof gen.finish === 'function' && !this._wrappedFinish.has(gen)) {
+            this._wrappedFinish.add(gen);
+            const origFinish = gen.finish.bind(gen);
+            gen.finish = (code) => {
+                const defs = gen.definitions_ || {};
+                const hasTgHat = Object.keys(defs).some((k) => k.startsWith('kb_tg_cb_'));
+                if (hasTgHat) {
+                    this._ensureGenDefs(gen, ['poll_once']);
+                    defs['import_time'] = 'import time';
+                }
+                let out = origFinish(code);
+                if (hasTgHat && typeof out === 'string' && !/^[ \t]*_kb_tg\.(set_polling|poll_once)\(/m.test(out)) {
+                    if (/^[ \t]*while\s+True\s*:/m.test(out)) {
+                        out = out.replace(/(^[ \t]*)while\s+True\s*:[ \t]*\n/m, (m, ind) => `${m}${ind}  _kb_tg.poll_once(0)\n`);
+                    } else {
+                        out = out.replace(/\s*$/, '\nwhile True:\n  _kb_tg.poll_once(0)\n  time.sleep_ms(600)\n');
+                    }
+                }
+                return out;
+            };
+        }
+
         const menus = [
             'switchstates', 'pollingmodes', 'botinfos', 'mediatypes', 'sentidtypes',
             'diceemojis', 'messagetypes', 'textmessagestates',
@@ -562,6 +600,29 @@ class TelegramBotExtension {
             targetGen.definitions_[`kb_tg_cb_${fnName}`] = `def ${fnName}():\n${gLine}${indented}\n_kb_tg.on_msg(${fnName})`;
             return null;
         });
+
+        // HAT block: When specific chat command received -> registers via _kb_tg.on_cmd()
+        gen.registerBlock(`${EXT_ID}_block_whencommand`, (g, block) => {
+            const targetGen = (g && g.definitions_) ? g : gen;
+            const targetBlock = (block && block.type) ? block : g;
+            this._ensureGenDefs(targetGen, ['on_cmd', 'poll_once']);
+            const cmd = this._getStrArg(targetGen, targetBlock, 'CMD', '/led on');
+            const nextBlock = targetBlock && targetBlock.nextConnection && targetBlock.nextConnection.targetBlock && targetBlock.nextConnection.targetBlock();
+            let body = nextBlock && targetGen.blockToCode ? targetGen.blockToCode(nextBlock) : '';
+            if (!body || !String(body).trim()) body = 'pass\n';
+            const lines = String(body).replace(/\r\n/g, '\n').split('\n');
+            if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+            const ind = targetGen.INDENT || '  ';
+            const globals = (targetGen.getVarGlobals && targetGen.getVarGlobals()) || '';
+            const gLine = globals ? (ind + globals + '\n') : '';
+            const indented = lines.map((l) => ind + l).join('\n');
+            const rawId = (targetBlock && targetBlock.id) ? String(targetBlock.id).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 8) : String(++this._cbCounter);
+            const fnName = `_kb_tg_cmd_${rawId || '1'}`;
+            targetGen.definitions_[`kb_tg_cb_${fnName}`] = `def ${fnName}():\n${gLine}${indented}\n_kb_tg.on_cmd(${cmd},${fnName})`;
+            return null;
+        });
+
+        regCmd('block_iot_reply', ['reply_cur'], (g, b) => `_kb_tg.reply_cur(${this._getStrArg(g, b, 'TEXT', 'OK')})`);
 
         regRep('block_receivedmessageis', ['msg_is'], (g, b) => `_kb_tg.msg_is(${this._getStrArg(g, b, 'TYPE', 'text')})`);
         regRep('block_getreceivedtextmessagestate', ['msg_prop'], (g, b) => `_kb_tg.msg_prop(${this._getStrArg(g, b, 'STATE', 'text')})`);
@@ -823,11 +884,13 @@ class TelegramBotExtension {
                         console.log('[TelegramBot] ✅ Message received:', update.message.text || '(no text)', '| flag before:', this._messageFlag);
                         if (this.bot) this.bot.received_message = update.message;
                         this._messageFlag = true;
-                        // Try all possible startHats key formats
+                        this._messageFlag = true;
+                        this._cmdFlag = String((update.message && update.message.text) || '').trim();
                         if (this.runtime && typeof this.runtime.startHats === 'function') {
                             console.log('[TelegramBot] Calling startHats (TelegramBot_...)');
                             try { this.runtime.startHats('TelegramBot_block_whenmessagereceived', {}); } catch(e) { console.warn('startHats TelegramBot_ failed:', e.message); }
                             try { this.runtime.startHats('telegrambot_block_whenmessagereceived', {}); } catch(e) { console.warn('startHats telegrambot_ failed:', e.message); }
+                            try { this.runtime.startHats('TelegramBot_block_whencommand', {}); } catch(e) {}
                         } else {
                             console.warn('[TelegramBot] runtime.startHats NOT available! runtime:', typeof this.runtime);
                         }
@@ -1089,7 +1152,7 @@ class TelegramBotExtension {
                 {
                     func: 'noop',
                     blockType: BlockType.DIVLABEL,
-                    text: 'Receive'
+                    text: 'ESP32 / IoT 遠端控制 (免 MQTT，直連 Telegram)'
                 },
                 {
                     opcode: 'block_setpolling',
@@ -1103,6 +1166,37 @@ class TelegramBotExtension {
                         }
                     },
                     func: 'block_setpolling'
+                },
+                {
+                    opcode: 'block_whencommand',
+                    blockType: BlockType.HAT,
+                    isEdgeActivated: true,
+                    text: 'When chat command [CMD] received',
+                    arguments: {
+                        CMD: {
+                            type: ArgumentType.STRING,
+                            defaultValue: '/led on'
+                        }
+                    },
+                    func: 'block_whencommand'
+                },
+                {
+                    opcode: 'block_iot_reply',
+                    blockType: BlockType.COMMAND,
+                    text: 'Quick reply current chat [TEXT]',
+                    arguments: {
+                        TEXT: {
+                            type: ArgumentType.STRING,
+                            defaultValue: 'OK'
+                        }
+                    },
+                    func: 'block_iot_reply',
+                    sepafter: 36
+                },
+                {
+                    func: 'noop',
+                    blockType: BlockType.DIVLABEL,
+                    text: 'Receive'
                 },
                 {
                     opcode: 'block_whenmessagereceived',
@@ -1502,6 +1596,8 @@ class TelegramBotExtension {
 
                     block_receive: '接收',
                     block_setpolling: '訊息輪詢 [SW]',
+                    block_whencommand: '當收到聊天室指令 [CMD]',
+                    block_iot_reply: '快速回覆目前聊天室 [TEXT]',
                     block_pollonce: '檢查一次新訊息 (放入重複迴圈)',
                     block_whenmessagereceived: '當收到訊息',
                     block_receivedmessageis: '收到的訊息是 [TYPE] ?',
@@ -1852,6 +1948,21 @@ class TelegramBotExtension {
             return true;
         }
         return false;
+    }
+
+    block_whencommand (args) {
+        const want = String((args && args.CMD) || '').trim();
+        if (this._cmdFlag !== null && want && this._cmdFlag === want) {
+            this._cmdFlag = null;
+            return true;
+        }
+        return false;
+    }
+
+    block_iot_reply (args) {
+        const cid = this.bot && this.bot.received_message && this.bot.received_message.chat && this.bot.received_message.chat.id;
+        if (!cid) return;
+        return this.sendMessage(String(cid), String((args && args.TEXT) || 'OK'), 'none', 'on', 0);
     }
 
     block_receivedmessageis (args, util) {
